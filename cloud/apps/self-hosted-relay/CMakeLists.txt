@@ -39,5 +39,16 @@ if(MSVC)
 endif()
 
 install(TARGETS orca-self-hosted-relay RUNTIME DESTINATION .)
-install(FILES README.md direct-transport.md DESTINATION .)
-install(FILES deploy/nginx-relay-websocket-location.conf DESTINATION deploy)
+install(FILES README.md TESTING.md direct-transport.md DESTINATION .)
+foreach(launcher IN ITEMS start-orca.cmd register-local.cmd)
+    configure_file("deploy/${launcher}" "${CMAKE_CURRENT_BINARY_DIR}/${launcher}"
+        @ONLY NEWLINE_STYLE CRLF)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${launcher}" DESTINATION .)
+endforeach()
+install(FILES deploy/nginx-relay-websocket-location.conf
+    deploy/start-orca.ps1 deploy/register-local.ps1 DESTINATION deploy)
+
+option(ORCA_RELAY_INCLUDE_IP_HTTPS "Bundle DiffTool's Windows IP HTTPS setup" OFF)
+if(ORCA_RELAY_INCLUDE_IP_HTTPS)
+    include(deploy/bundle-ip-https.cmake)
+endif()

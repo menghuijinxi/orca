@@ -22,6 +22,7 @@ import { RuntimeInstallServerDialog } from '../managed-servers/runtime-install-s
 import { RuntimeServerList } from '../server-rows/runtime-server-list'
 import { RuntimeServerListHeader } from '../server-rows/runtime-server-list-header'
 import { RuntimeShareComputerSection } from '../pairing/runtime-share-computer-section'
+import { DirectAccountSection } from './DirectAccountSection'
 import { useRuntimeServersPage } from '../runtime-servers-page-context'
 import { openRemoteServerUpdateDialog } from '../updates/RemoteServerUpdateDialog'
 import { WslHostsSection } from '../../wsl/hosts/WslHostsSection'
@@ -199,6 +200,7 @@ export function RuntimeEnvironmentsPane({
       keywords={searchEntry.keywords}
       className="max-w-none space-y-6"
     >
+      <DirectAccountSection />
       {canGeneratePairingUrl ? (
         <RuntimeShareComputerSection
           isDefault={activeValue === LOCAL_RUNTIME_VALUE && environments.length > 0}

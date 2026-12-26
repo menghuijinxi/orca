@@ -1,4 +1,5 @@
 const crypto = require('node:crypto')
+const { RTCPeerConnection } = require('node-datachannel/polyfill')
 
 const httpOrigin = process.env.ORCA_RELAY_TEST_HTTP_URL ?? 'http://127.0.0.1:18182'
 const wsOrigin = process.env.ORCA_RELAY_TEST_WS_URL ?? 'ws://127.0.0.1:18183'
@@ -6,38 +7,58 @@ const wsOrigin = process.env.ORCA_RELAY_TEST_WS_URL ?? 'ws://127.0.0.1:18183'
 function waitForOpen(socket) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('WebSocket open timed out')), 5000)
-    socket.addEventListener('open', () => {
-      clearTimeout(timer)
-      resolve()
-    }, { once: true })
-    socket.addEventListener('error', () => {
-      clearTimeout(timer)
-      reject(new Error('WebSocket connection failed'))
-    }, { once: true })
+    socket.addEventListener(
+      'open',
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      { once: true }
+    )
+    socket.addEventListener(
+      'error',
+      () => {
+        clearTimeout(timer)
+        reject(new Error('WebSocket connection failed'))
+      },
+      { once: true }
+    )
   })
 }
 
 function waitForMessage(socket) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('WebSocket message timed out')), 5000)
-    socket.addEventListener('message', (event) => {
-      clearTimeout(timer)
-      resolve(event)
-    }, { once: true })
-    socket.addEventListener('error', () => {
-      clearTimeout(timer)
-      reject(new Error('WebSocket connection failed'))
-    }, { once: true })
+    socket.addEventListener(
+      'message',
+      (event) => {
+        clearTimeout(timer)
+        resolve(event)
+      },
+      { once: true }
+    )
+    socket.addEventListener(
+      'error',
+      () => {
+        clearTimeout(timer)
+        reject(new Error('WebSocket connection failed'))
+      },
+      { once: true }
+    )
   })
 }
 
 function waitForClose(socket) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('WebSocket close timed out')), 5000)
-    socket.addEventListener('close', () => {
-      clearTimeout(timer)
-      resolve()
-    }, { once: true })
+    socket.addEventListener(
+      'close',
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      { once: true }
+    )
   })
 }
 
@@ -54,6 +75,147 @@ function expectNoMessage(socket, timeoutMs = 100) {
     }, timeoutMs)
     socket.addEventListener('message', onMessage)
   })
+}
+
+function withTimeout(promise, message, timeoutMs = 15000) {
+  let timer
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+    })
+  ]).finally(() => clearTimeout(timer))
+}
+
+function sendPeerSignal(socket, signal) {
+  socket.send(JSON.stringify(signal))
+}
+
+function listenForPeerSignal(socket, peer, sessionId, role) {
+  let remoteDescriptionSet = false
+  const pendingCandidates = []
+  let fail
+  const failed = new Promise((_, reject) => {
+    fail = reject
+  })
+  peer.onicecandidate = ({ candidate }) => {
+    if (!candidate) {
+      sendPeerSignal(socket, { type: 'ice-complete', sessionId })
+      return
+    }
+    sendPeerSignal(socket, {
+      type: 'ice-candidate',
+      sessionId,
+      candidate: candidate.candidate.replace(/^a=/, ''),
+      sdpMid: candidate.sdpMid ?? '0'
+    })
+  }
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === 'failed') {
+      fail(new Error(`${role} ICE connection failed`))
+    }
+  }
+  const onMessage = async (event) => {
+    let payload
+    try {
+      payload = JSON.parse(event.data.toString())
+    } catch {
+      return fail(new Error(`${role} received invalid signaling JSON`))
+    }
+    if (payload.type !== 'signal' || payload.message?.sessionId !== sessionId) {
+      return
+    }
+    const signal = payload.message
+    try {
+      if (signal.type === 'ice-candidate') {
+        const candidate = { candidate: signal.candidate, sdpMid: signal.sdpMid }
+        if (!remoteDescriptionSet) {
+          pendingCandidates.push(candidate)
+        } else {
+          await peer.addIceCandidate(candidate)
+        }
+        return
+      }
+      if (signal.type !== (role === 'host' ? 'offer' : 'answer')) {
+        return
+      }
+      await peer.setRemoteDescription({ type: signal.type, sdp: signal.sdp })
+      remoteDescriptionSet = true
+      for (const candidate of pendingCandidates.splice(0)) {
+        await peer.addIceCandidate(candidate)
+      }
+      if (role === 'host') {
+        const answer = await peer.createAnswer()
+        await peer.setLocalDescription(answer)
+        const local = peer.localDescription
+        sendPeerSignal(socket, {
+          type: 'answer',
+          sessionId,
+          sdp: local.sdp
+        })
+      }
+    } catch (error) {
+      fail(error)
+    }
+  }
+  socket.addEventListener('message', onMessage)
+  return {
+    failed,
+    dispose: () => socket.removeEventListener('message', onMessage)
+  }
+}
+
+async function verifyDirectDataChannel(hostSocket, clientSocket, sessionId) {
+  const hostPeer = new RTCPeerConnection({ iceServers: [], iceTransportPolicy: 'all' })
+  const clientPeer = new RTCPeerConnection({ iceServers: [], iceTransportPolicy: 'all' })
+  const hostSignal = listenForPeerSignal(hostSocket, hostPeer, sessionId, 'host')
+  const clientSignal = listenForPeerSignal(clientSocket, clientPeer, sessionId, 'client')
+  const payload = 'direct-p2p-payload-'.repeat(8192)
+  let resolvePayload
+  const receivedPayload = new Promise((resolve) => {
+    resolvePayload = resolve
+  })
+  let clientChannel
+  const hostChannelReady = new Promise((resolve) => {
+    hostPeer.ondatachannel = ({ channel }) => {
+      channel.onopen = resolve
+      channel.onmessage = ({ data }) => resolvePayload(String(data))
+      if (channel.readyState === 'open') {
+        resolve()
+      }
+    }
+  })
+  const clientChannelReady = new Promise((resolve) => {
+    clientChannel = clientPeer.createDataChannel('orca-remote-v2', { ordered: true })
+    clientChannel.onopen = resolve
+  })
+  try {
+    const offer = await clientPeer.createOffer()
+    await clientPeer.setLocalDescription(offer)
+    sendPeerSignal(clientSocket, {
+      type: 'offer',
+      sessionId,
+      sdp: clientPeer.localDescription.sdp
+    })
+    await withTimeout(
+      Promise.race([
+        Promise.all([hostChannelReady, clientChannelReady]),
+        hostSignal.failed,
+        clientSignal.failed
+      ]),
+      'DataChannel did not open'
+    )
+    const delivery = withTimeout(receivedPayload, 'Direct payload was not received')
+    clientChannel.send(payload)
+    if ((await delivery) !== payload) {
+      throw new Error('Direct DataChannel payload did not match')
+    }
+  } finally {
+    hostSignal.dispose()
+    clientSignal.dispose()
+    hostPeer.close()
+    clientPeer.close()
+  }
 }
 
 async function post(path, body) {
@@ -111,8 +273,13 @@ async function run() {
   if (!config.clientPasswordSalt || !config.websocketUrl) {
     throw new Error('Relay configuration is incomplete')
   }
-  const firstHash = crypto.createHash('sha256').update('RelayTest-2026!').digest('hex').toUpperCase()
-  const passwordHash = crypto.createHash('sha256')
+  const firstHash = crypto
+    .createHash('sha256')
+    .update('RelayTest-2026!')
+    .digest('hex')
+    .toUpperCase()
+  const passwordHash = crypto
+    .createHash('sha256')
     .update(firstHash + config.clientPasswordSalt)
     .digest('hex')
     .toUpperCase()
@@ -198,8 +365,11 @@ async function run() {
     })
     hostSocket = host.socket
     const hostHello = JSON.parse(host.message.data)
-    if (!hostHello.ok || hostHello.serverDataRelay !== false ||
-        hostHello.transport !== 'direct-only') {
+    if (
+      !hostHello.ok ||
+      hostHello.serverDataRelay !== false ||
+      hostHello.transport !== 'direct-only'
+    ) {
       throw new Error('Host authentication failed')
     }
 
@@ -225,9 +395,12 @@ async function run() {
     clientSocket = client.socket
     const sessionId = JSON.parse(client.message.data).sessionId
     const clientHello = JSON.parse(client.message.data)
-    if (!clientHello.ok || clientHello.sessionId !== sessionId ||
-        clientHello.serverDataRelay !== false ||
-        clientHello.transport !== 'direct-only') {
+    if (
+      !clientHello.ok ||
+      clientHello.sessionId !== sessionId ||
+      clientHello.serverDataRelay !== false ||
+      clientHello.transport !== 'direct-only'
+    ) {
       throw new Error('Paired account authentication failed')
     }
     const sessionId2 = crypto.randomBytes(16).toString('hex')
@@ -244,55 +417,93 @@ async function run() {
     }
 
     const hostSignalMessage = waitForMessage(hostSocket)
-    clientSocket.send(JSON.stringify({
-      type: 'offer',
-      sdp: 'v=0 smoke-offer',
-      sessionId
-    }))
+    clientSocket.send(
+      JSON.stringify({
+        type: 'offer',
+        sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n',
+        sessionId
+      })
+    )
     const hostSignal = JSON.parse((await hostSignalMessage).data)
-    if (hostSignal.type !== 'signal' ||
-        hostSignal.message.type !== 'offer' ||
-        hostSignal.fromDevice !== 'smoke-phone') {
+    if (
+      hostSignal.type !== 'signal' ||
+      hostSignal.message.type !== 'offer' ||
+      hostSignal.fromDevice !== 'smoke-phone'
+    ) {
       throw new Error('ICE/SDP signal did not reach the desktop')
     }
 
     const clientSignalMessage = waitForMessage(clientSocket)
-    hostSocket.send(JSON.stringify({
-      type: 'answer',
-      sdp: 'v=0 smoke-answer',
-      sessionId
-    }))
+    hostSocket.send(
+      JSON.stringify({
+        type: 'answer',
+        sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n',
+        sessionId
+      })
+    )
     const clientSignal = JSON.parse((await clientSignalMessage).data)
-    if (clientSignal.type !== 'signal' ||
-        clientSignal.message.type !== 'answer' ||
-        clientSignal.fromDevice !== 'smoke-pc') {
+    if (
+      clientSignal.type !== 'signal' ||
+      clientSignal.message.type !== 'answer' ||
+      clientSignal.fromDevice !== 'smoke-pc'
+    ) {
       throw new Error('ICE/SDP signal did not reach the phone')
     }
     await expectNoMessage(client2Socket)
 
     const secondHostSignalMessage = waitForMessage(hostSocket)
-    client2Socket.send(JSON.stringify({
-      type: 'offer',
-      sdp: 'v=0 smoke-offer-2',
-      sessionId: sessionId2
-    }))
+    client2Socket.send(
+      JSON.stringify({
+        type: 'offer',
+        sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n',
+        sessionId: sessionId2
+      })
+    )
     const secondHostSignal = JSON.parse((await secondHostSignalMessage).data)
-    if (secondHostSignal.message.sessionId !== sessionId2 ||
-        secondHostSignal.fromDevice !== 'smoke-phone-2') {
+    if (
+      secondHostSignal.message.sessionId !== sessionId2 ||
+      secondHostSignal.fromDevice !== 'smoke-phone-2'
+    ) {
       throw new Error('Second phone offer was not session-scoped')
     }
     const secondClientSignalMessage = waitForMessage(client2Socket)
-    hostSocket.send(JSON.stringify({
-      type: 'answer',
-      sdp: 'v=0 smoke-answer-2',
-      sessionId: sessionId2
-    }))
+    hostSocket.send(
+      JSON.stringify({
+        type: 'answer',
+        sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n',
+        sessionId: sessionId2
+      })
+    )
     const secondClientSignal = JSON.parse((await secondClientSignalMessage).data)
     if (secondClientSignal.message.sessionId !== sessionId2) {
       throw new Error('Desktop answer did not reach the matching phone')
     }
 
+    const p2pClient = await openPeer(`/v1/signal/client/${hostId}`, {
+      type: 'client-auth',
+      hostId,
+      loginCode: viewerLogin.loginCode,
+      deviceName: 'smoke-phone',
+      sessionId: crypto.randomBytes(16).toString('hex')
+    })
+    const p2pClientSocket = p2pClient.socket
+    let closed
+    try {
+      const p2pHello = JSON.parse(p2pClient.message.data)
+      if (!p2pHello.ok || p2pHello.serverDataRelay !== false) {
+        throw new Error('P2P viewer did not receive a direct-only signaling session')
+      }
+      await verifyDirectDataChannel(hostSocket, p2pClientSocket, p2pHello.sessionId)
+    } finally {
+      closed = waitForMessage(hostSocket)
+      p2pClientSocket.close()
+    }
+    if (JSON.parse((await closed).data).message.type !== 'direct-close') {
+      throw new Error('Disconnected viewer did not release the host session')
+    }
+
     const closePromise = waitForClose(clientSocket)
+    const revoked = waitForMessage(hostSocket)
     const revokeResponse = await post('/v1/relay/pairing/revoke', {
       ...ownerProof,
       hostId,
@@ -302,13 +513,28 @@ async function run() {
       throw new Error('Pair revocation failed')
     }
     await closePromise
+    const released = JSON.parse((await revoked).data).message
+    if (released.type !== 'direct-close' || released.sessionId !== sessionId) {
+      throw new Error('The host did not receive the matching revocation')
+    }
+    const invalid = waitForMessage(client2Socket)
+    const invalidated = waitForMessage(hostSocket)
+    client2Socket.send(
+      JSON.stringify({ type: 'ice-complete', sessionId: sessionId2, data: 'forbidden' })
+    )
+    if (JSON.parse((await invalid).data).code !== 'invalid_control_message') {
+      throw new Error('Extra application data was accepted in a control message')
+    }
+    await invalidated
 
     const binaryErrorMessage = waitForMessage(hostSocket)
     const binaryClose = waitForClose(hostSocket)
     hostSocket.send(new Uint8Array([0, 1, 2, 255]))
     const binaryError = JSON.parse((await binaryErrorMessage).data)
-    if (binaryError.code !== 'binary_data_relay_disabled' ||
-        binaryError.serverDataRelay !== false) {
+    if (
+      binaryError.code !== 'binary_data_relay_disabled' ||
+      binaryError.serverDataRelay !== false
+    ) {
       throw new Error('Binary data was not explicitly rejected')
     }
     await binaryClose
@@ -322,7 +548,7 @@ async function run() {
 }
 
 run()
-  .then(() => console.log('Relay smoke test passed'))
+  .then(() => console.log('Relay signaling and direct DataChannel smoke test passed'))
   .catch((error) => {
     console.error(error.message)
     process.exitCode = 1

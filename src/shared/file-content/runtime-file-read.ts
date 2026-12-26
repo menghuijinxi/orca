@@ -18,6 +18,7 @@ export type RuntimeFilePreviewResult = {
 
 export type RuntimeFileReadChunkResult = {
   contentBase64: string
+  sha256?: string
   bytesRead: number
   eof: boolean
   size?: number

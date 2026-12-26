@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { desktopDirect } from '../../../shared/remote-runtime/self-hosted/desktop-direct-state'
 import { app } from 'electron'
 import { resolveObservabilityConsent } from '../../observability/index'
 import { getLogsDirectory } from '../../observability/logs-directory'
@@ -15,7 +16,7 @@ import { isMainProcessCloudFenced } from './cloud-lifecycle'
  * reach it without a direct path. Register before proxy readiness; the install waits for it.
  */
 export function startMainProcessRelayService(runtimeRpc: OrcaRuntimeRpcServer): void {
-  if (isMainProcessCloudFenced()) {
+  if (desktopDirect.required() || isMainProcessCloudFenced()) {
     return
   }
   if (resolveObservabilityConsent().localFileEnabled) {

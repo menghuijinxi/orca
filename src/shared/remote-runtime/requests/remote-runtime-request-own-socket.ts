@@ -1,4 +1,5 @@
 import WebSocket from 'ws'
+import { dialRuntimeSocket } from '../self-hosted/desktop-direct-socket'
 import { abortSignalReason, throwIfSignalAborted } from '../../concurrency/abort-signal-reason'
 import type { PairedRuntimeConnection } from '../pairing/paired-runtime-connection'
 import type { RuntimeCapability } from '../protocol/protocol-version'
@@ -235,8 +236,8 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
           return
         }
         try {
-          ws = new WebSocket(
-            connection.endpoint,
+          ws = dialRuntimeSocket(
+            connection,
             remoteRuntimeConnectOptions({ maxPayload: REMOTE_RUNTIME_MAX_WEBSOCKET_FRAME_BYTES })
           )
         } catch (error) {

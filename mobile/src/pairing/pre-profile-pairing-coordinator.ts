@@ -39,7 +39,7 @@ import {
 } from './pre-profile-pairing-commit'
 import { activateHostDeviceKey } from '../host-credentials/host-device-key-store'
 import { assertMobilePairingOffer } from './mobile-pairing-offer-scope'
-import { planDirectPairingCandidate, racePairingWithLastResort } from './pairing-direct-candidate'
+import * as pairing from './pairing-direct-candidate'
 import { createPairingStageDeadline } from './pairing-stage-deadline'
 
 export type PreProfilePairingAttempt = {
@@ -181,9 +181,11 @@ async function runPairing(
     openedBy
   )
   const identity = { hostId, hostName, openedBy, now }
+  const platform = dependencies.platform
+  const options = await pairing.directPairingOptions(platform, offer.publicKeyB64, connectOptions)
   assertPairingActive(isDisposed)
   let journal: MobileRelayPairingJournal | null = null
-  if (offer.relay && dependencies.platform !== 'web') {
+  if (!options.createSocket && offer.relay && platform !== 'web') {
     // Give committed recovery a bounded publication chance before the new scan supersedes its journal.
     await dependencies.recoverPendingJournal()
     assertPairingActive(isDisposed)
@@ -196,11 +198,11 @@ async function runPairing(
     assertPairingActive(isDisposed)
   }
 
-  const direct = planDirectPairingCandidate({
+  const direct = pairing.planDirectPairingCandidate({
     offer,
     relayOffer: journal !== null,
     connect: dependencies.connectDirect,
-    options: { ...connectOptions, onLog: attributePairingLogPath('direct', connectOptions?.onLog) },
+    options,
     track: (client) => clients.add(client)
   })
   const candidates = direct.candidates
@@ -241,7 +243,7 @@ async function runPairing(
     clients.add(relayClient)
     candidates.push({ path: 'relay', client: relayClient })
   }
-  const winner = await racePairingWithLastResort(candidates, direct.lastResort, isDisposed)
+  const winner = await pairing.racePairingWithLastResort(candidates, direct.lastResort, isDisposed)
   log('success', 'Pairing path selected', `winner: ${winner.path}`)
   onProgress()
   assertPairingActive(isDisposed)

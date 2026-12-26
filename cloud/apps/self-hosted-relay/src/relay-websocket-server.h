@@ -38,6 +38,15 @@ private:
 
     struct Peer
     {
+        struct NegotiationBudget
+        {
+            bool descriptionSent = false;
+            std::size_t messages = 0;
+            std::size_t bytes = 0;
+            bool Allow(const std::string& type, std::size_t size);
+        };
+        NegotiationBudget fromViewer;
+        NegotiationBudget fromHost;
         std::int64_t userId = 0;
         std::string deviceName;
         std::string sessionId;

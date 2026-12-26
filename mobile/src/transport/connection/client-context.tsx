@@ -1,6 +1,7 @@
 // Share one host client across screens.
 import { useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import type { RpcClient } from '../rpc/rpc-client-contract'
+import { watchSelfHostedRelayAccount } from '../p2p/self-hosted-relay-account'
 import type { StableLogicalRpcClient } from './stable-logical-rpc-client'
 import { subscribeConnectionRevivalTriggers } from '../../diagnostics/connection/connection-revival-triggers'
 import { publishConnectionRevival } from '../../diagnostics/connection/connection-revival-signal'
@@ -181,6 +182,22 @@ export function RpcClientProvider({ children }: { children: ReactNode }) {
       }
     },
     [closeEntry, openEntry]
+  )
+
+  useEffect(
+    () =>
+      watchSelfHostedRelayAccount(() => {
+        const active = new Set([
+          ...storeRef.current.keys(),
+          ...pendingAcquisitionsRef.current.keys()
+        ])
+        for (const hostId of active) {
+          if (!userDisconnectedRef.current.has(hostId)) {
+            refreshHostClient(hostId)
+          }
+        }
+      }),
+    [refreshHostClient]
   )
 
   const forgetHostClient = useCallback(

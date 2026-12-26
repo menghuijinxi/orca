@@ -303,6 +303,9 @@ function formatPath(path: MobileConnectionDiagnosticPath, t: Translate): string 
   if (path === 'relay') {
     return 'Relay'
   }
+  if (path === 'self-hosted-direct') {
+    return t('diagnostics.analysis.pathSelfHostedDirect', 'Self-hosted/direct')
+  }
   return path === 'tailscale'
     ? t('diagnostics.analysis.pathTailscaleDirect', 'Tailscale/direct')
     : t('diagnostics.analysis.pathLanDirect', 'LAN/direct')

@@ -1,4 +1,5 @@
 import WebSocket from 'ws'
+import { dialRuntimeSocket } from '../self-hosted/desktop-direct-socket'
 import type { PairedRuntimeConnection } from '../pairing/paired-runtime-connection'
 import type { PairedE2EEClientHandshake } from '../e2ee/paired-e2ee-client-handshake'
 import { createRemoteRuntimeClientHandshake } from '../remote-runtime-client-framing'
@@ -115,8 +116,8 @@ function createSocket(
     return {
       ok: true,
       // Why: no runtime frame exceeds this, so a larger one is a broken peer, not a payload to buffer.
-      ws: new WebSocket(
-        connection.endpoint,
+      ws: dialRuntimeSocket(
+        connection,
         remoteRuntimeConnectOptions(
           { maxPayload: REMOTE_RUNTIME_MAX_WEBSOCKET_FRAME_BYTES },
           connectTimeoutMs

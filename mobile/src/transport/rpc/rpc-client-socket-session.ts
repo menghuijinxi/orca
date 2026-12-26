@@ -24,6 +24,7 @@ type SocketSessionOptions = {
   endpoint: string
   deviceToken: string
   serverPublicKeyB64: string
+  createSocket?: () => WebSocket
   prepareDeviceKeyAuth?: PrepareMobileDeviceKeyAuth
   shouldPreferBearerToken?: () => boolean
   onDeviceKeyFallbackToToken?: () => void
@@ -57,7 +58,7 @@ export class RpcClientSocketSession {
   private readonly deadlines: RpcSocketDeadlineTimers
 
   constructor(private readonly options: SocketSessionOptions) {
-    this.socket = receiveBinaryAsBase64(new WebSocket(options.endpoint))
+    this.socket = receiveBinaryAsBase64(options.createSocket?.() ?? new WebSocket(options.endpoint))
     this.deadlines = new RpcSocketDeadlineTimers({
       isPending: (kind) =>
         this.options.getCurrentSocket() === this.socket &&

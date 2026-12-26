@@ -1,5 +1,9 @@
 import type { RelayedWslHostMachine } from '../../../shared/remote-runtime/relay/relayed-wsl-host-view'
 import type {
+  DirectAccountRequest,
+  DirectAccountStatus
+} from '../../../shared/remote-runtime/self-hosted/desktop-contract'
+import type {
   RendererStatusPublication,
   RendererStatusAck
 } from '../../../shared/agent-status/renderer-status-publication'
@@ -105,6 +109,7 @@ export type RuntimeApi = {
     onMcpServersChanged?: (callback: () => void) => () => void
   }
   runtimeEnvironments: {
+    directAccount?: (request: DirectAccountRequest) => Promise<DirectAccountStatus>
     desktopCreatedChatIds?: () => Promise<string[]>
     getStatusSnapshots: () => Promise<RuntimeHostStatusSnapshot[]>
     onStatusChanged: (callback: (snapshot: RuntimeHostStatusSnapshot) => void) => () => void

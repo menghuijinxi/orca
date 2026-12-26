@@ -1,4 +1,5 @@
 import type { FileHandle } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import type { RuntimeFileReadChunkResult } from '../../../shared/file-content/runtime-file-read'
 import { openLocalRegularFile } from './local-regular-file-read'
 
@@ -38,6 +39,7 @@ export function fileRangePage(
 ): RuntimeFileReadChunkResult {
   return {
     contentBase64: bytes.toString('base64'),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
     bytesRead: bytes.byteLength,
     eof: offset + bytes.byteLength >= size
   }

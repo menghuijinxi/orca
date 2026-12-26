@@ -1,4 +1,5 @@
 import { Platform } from 'react-native'
+import { preventCloudPairingRecovery } from '../transport/p2p/self-hosted-relay-account'
 import type {
   DeviceCredentialInstalled,
   PairingGetEndpointsResult
@@ -101,6 +102,9 @@ async function runRecovery(
 ): Promise<MobileRelayPairingRecoveryResult> {
   if (dependencies.platform === 'web') {
     return 'none'
+  }
+  if (await preventCloudPairingRecovery()) {
+    return 'deferred'
   }
   let journal: MobileRelayPairingJournal | null
   try {

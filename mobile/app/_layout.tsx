@@ -58,6 +58,7 @@ import { subscribeMobileUiLanguage } from '../src/i18n/mobile-i18n'
 import { startDeviceStore } from '../src/device-store/device-store'
 import { startJsStallWatch } from '../src/diagnostics/js-stall-watch'
 import { MobileCrashReportPrompt } from '../src/diagnostics/crash/MobileCrashReportPrompt'
+import { preloadSelfHostedRelayAccount } from '../src/transport/p2p/self-hosted-relay-account'
 import {
   NativeScreenErrorBoundary,
   NativeScreenRecovery
@@ -91,6 +92,7 @@ seedHomeTabOrder(bootPreferences.then(([, , , tabOrder = null]) => tabOrder))
 // No default: a failed read isn't an empty list of pins.
 seedHomeBotPins(bootPreferences.then((values): string | null | undefined => values[5]))
 const storedLaunchPlace = bootPreferences.then(([, , , , place = null]) => place)
+const selfHostedRelayAccountReady = preloadSelfHostedRelayAccount()
 
 // Create orca-desktop channel at boot: background FCM can arrive before socket subscription, and Android drops unknown-channel pushes.
 void ensureDesktopNotificationChannel().catch(() => {})
@@ -263,7 +265,12 @@ export default function RootLayout() {
       return
     }
     splashHiddenRef.current = true
-    await Promise.all([appearanceReady, languageReady, launchPlaceReady()])
+    await Promise.all([
+      appearanceReady,
+      languageReady,
+      launchPlaceReady(),
+      selfHostedRelayAccountReady
+    ])
     // Let the language switch and the reopened screen commit before revealing the first frame.
     await new Promise((resolve) => requestAnimationFrame(resolve))
     // Kick off native splash-hide immediately so a startDeviceStore() error can never leave the splash stuck.
@@ -315,6 +322,7 @@ export default function RootLayout() {
                       options={{ headerShown: false, presentation: 'modal', gestureEnabled: false }}
                     />
                     <Stack.Screen name="settings" options={{ headerShown: false }} />
+                    <Stack.Screen name="self-hosted-relay" options={{ headerShown: false }} />
                     <Stack.Screen name="host-settings" options={{ headerShown: false }} />
                     <Stack.Screen name="appearance-settings" options={{ headerShown: false }} />
                     <Stack.Screen name="terminal-settings" options={{ headerShown: false }} />

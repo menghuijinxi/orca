@@ -108,7 +108,10 @@ void RegisterRoutes(
     RelayWebSocketServer& websocketServer)
 {
     const auto healthHandler = [](const httplib::Request&, httplib::Response& response) {
-        SetJson(response, 200, {{"ok", true}, {"service", "orca-self-hosted-relay"}});
+        SetJson(response, 200, {{"ok", true},
+                                {"service", "orca-self-hosted-relay"},
+                                {"transport", "direct-only"},
+                                {"serverDataRelay", false}});
     };
     server.Get("/", healthHandler);
     server.Get("/health", healthHandler);
@@ -314,7 +317,7 @@ int main()
                                          {"desktop", "mobile", "backend"});
 
         httplib::Server server;
-        server.set_payload_max_length(1024 * 1024);
+        server.set_payload_max_length(16 * 1024);
         const auto publicUrl =
             ReadEnvironment("ORCA_RELAY_PUBLIC_URL", "http://127.0.0.1:8080");
         const auto websocketUrl =

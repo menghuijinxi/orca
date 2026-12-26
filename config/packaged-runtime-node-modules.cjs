@@ -40,10 +40,12 @@ const requireFromProject = createRequire(join(projectDir, 'package.json'))
 
 const PACKAGED_RUNTIME_PACKAGE_ROOTS = [
   '@anthropic-ai/claude-agent-sdk',
+  '@noble/hashes',
   '@orca/process-host',
   '@parcel/watcher',
   'i18next',
   'jsonc-parser',
+  'node-datachannel',
   'node-pty',
   'smol-toml',
   'ssh2',
@@ -222,6 +224,21 @@ function collectPackagedRuntimePackages(electronPlatformName = process.platform)
   ]
   for (const packageName of packageRoots) {
     visit(packageName)
+  }
+
+  const dataChannelDir = packages.get('node-datachannel')
+  const variants = JSON.parse(
+    readFileSync(join(dataChannelDir, 'package.json'), 'utf8')
+  ).optionalDependencies
+  for (const variant of Object.keys(variants)) {
+    if (variant.startsWith(`@node-datachannel/${electronPlatformName}-`)) {
+      try {
+        readPackage(variant, dataChannelDir)
+      } catch {
+        continue
+      }
+      visit(variant, dataChannelDir)
+    }
   }
 
   // @parcel/watcher loads native optional subpackages absent from dependency traversal; include installed target variants, then afterPack prunes foreign binaries.
@@ -782,6 +799,27 @@ function assertPackagedNativeVariantsInstalled(electronPlatformName, electronArc
   const nodeModulesDir = join(projectDir, 'node_modules')
   const isInstalled = (name) => existsSync(join(nodeModulesDir, name, 'package.json'))
   const missing = []
+
+  const dataChannelPrefix = `@node-datachannel/${electronPlatformName}-${architecture}`
+  const dataChannel = readPackage('node-datachannel')
+  const variants = JSON.parse(
+    readFileSync(join(dataChannel.packageDir, 'package.json'), 'utf8')
+  ).optionalDependencies
+  if (
+    !Object.keys(variants).some((name) => {
+      if (!name.startsWith(dataChannelPrefix)) {
+        return false
+      }
+      try {
+        readPackage(name, dataChannel.packageDir)
+        return true
+      } catch {
+        return false
+      }
+    })
+  ) {
+    missing.push(dataChannelPrefix)
+  }
 
   missing.push(...missingTranscribeCppPackages(readPackage, electronPlatformName, architecture))
 

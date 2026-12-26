@@ -17,7 +17,7 @@ import { LogicalClientCutoverError } from './logical-client-cutover-error'
 import { LogicalClientSuspendedError } from './logical-client-suspended-error'
 import { attachLogicalSubscription } from '../rpc/rpc-client-terminal-subscription'
 
-export type MobileConnectionPath = 'lan' | 'tailscale' | 'relay'
+export type MobileConnectionPath = 'lan' | 'tailscale' | 'self-hosted-direct' | 'relay'
 
 type SubscriptionRecord = {
   method: string

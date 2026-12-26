@@ -156,6 +156,11 @@ class OrcaMobileWebShellModule : Module() {
       saveImageToGallery(context, Uri.parse(uri), mime)
     }
 
+    AsyncFunction("saveOrcaDownload") { uri: String, mime: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      saveOrcaDownload(context, Uri.parse(uri), mime)
+    }
+
     View(OrcaMobileWebShellView::class) {
       Events("onLoadState", "onBridgeMessage", "onExternalNavigation")
 

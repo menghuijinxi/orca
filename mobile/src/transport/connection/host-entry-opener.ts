@@ -1,4 +1,5 @@
 import { pairedPeerFingerprint } from '../encryption/paired-peer-fingerprint'
+import { preloadSelfHostedRelayAccount } from '../p2p/self-hosted-relay-account'
 import { attachPushRegistration } from '../../notifications/push-registration'
 import { recordHostDescriptorFromStatus } from '../../host-descriptors/host-descriptor-recorder'
 import { startRuntimeStatusProbe } from './runtime-status-probe'
@@ -90,6 +91,10 @@ export async function openHostClientEntry(
   state.notifyHostState(hostId, 'connecting')
 
   try {
+    await preloadSelfHostedRelayAccount()
+    if (!isCurrent() || !isWanted()) {
+      return null
+    }
     let host = state.primedHosts.get(hostId)
     if (!host) {
       try {

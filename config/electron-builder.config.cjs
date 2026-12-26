@@ -381,6 +381,8 @@ module.exports = {
     '!out/desktop-bun-aot{,/**/*}',
     '!out/desktop-bun-aot-core{,/**/*}',
     '!out/desktop-daemon-jit{,/**/*}',
+    '!out/{android-sdk,gradle,self-hosted-relay*,run-*}{,/**/*}',
+    '!out/*.{ps1,log}',
     '!out/orcad{,/**/*}',
     // Never in app.asar: the template ships via orcadTemplateExtraResource; prebuilds are build inputs.
     '!out/orcad-*{,/**/*}',
@@ -393,6 +395,8 @@ module.exports = {
     '!cloud{,/**/*}',
     // Release archives and other build staging are not runtime resources.
     '!.build{,/**/*}',
+    '!{dist,tmp,data}{,/**/*}',
+    '!**/{relay-secrets.json,relay.sqlite3*}',
     // Worktree-local build, typecheck, test, and lint caches are development inputs.
     '!.cache{,/**/*}',
     '!.tmp{,/**/*}',

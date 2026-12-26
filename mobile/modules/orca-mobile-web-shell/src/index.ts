@@ -105,6 +105,12 @@ export function shareFile(uri: string, mime: string): Promise<void> {
   return requireNativeModule<ImageModule>('OrcaMobileWebShell').shareImage(uri, mime)
 }
 
+export function saveOrcaDownload(uri: string, mime: string): Promise<void> {
+  return requireNativeModule<{ saveOrcaDownload: (uri: string, mime: string) => Promise<void> }>(
+    'OrcaMobileWebShell'
+  ).saveOrcaDownload(uri, mime)
+}
+
 // iOS asks for add-only Photos access; Android writes to Pictures/Orca. Rejects with code native_image_permission_denied when refused.
 export function saveImageToPhotos(uri: string, mime: string): Promise<void> {
   return requireNativeModule<ImageModule>('OrcaMobileWebShell').saveImageToPhotos(uri, mime)

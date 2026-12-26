@@ -9,6 +9,12 @@ import type { BotShareDeviceStore } from './pairing/bot-share-device-store'
 import type { DeviceRegistry } from './pairing/device-registry'
 import type { E2EEKeypair } from './pairing/e2ee-keypair'
 import { RuntimeClientConnectionLog } from './runtime-rpc-client-connection-log'
+import { SelfHostedRelayHost } from '../mobile/self-hosted-relay-host'
+import { deriveSelfHostedRelayHostId } from '../../../../shared/remote-runtime/self-hosted/host-id'
+import {
+  desktopDirect,
+  trustedSignalOrigin
+} from '../../../../shared/remote-runtime/self-hosted/desktop-direct-state'
 
 type ClientSocketsHost = {
   admission: Pick<ClientAdmission, 'trackSocketRequest'>
@@ -29,6 +35,8 @@ type ClientSocketsHost = {
 /** The encrypted sockets of phones, paired computers and teammates, direct and over Orca Relay. */
 export class ClientSockets {
   private wiring: MobileSocketWiring | null = null
+  private selfHostedRelayHost: SelfHostedRelayHost | null = null
+  private stopWatchingAccount: (() => void) | null = null
   private connectionLog: RuntimeClientConnectionLog | null = null
   private authFailures: UnpairedDeviceAuthThrottle | null = null
   // Why: only the desktop shell can surface UI; headless serve leaves this unset.
@@ -61,6 +69,10 @@ export class ClientSockets {
   }
 
   dispose(): void {
+    this.stopWatchingAccount?.()
+    this.stopWatchingAccount = null
+    this.selfHostedRelayHost?.stop()
+    this.selfHostedRelayHost = null
     this.wiring?.dispose()
     this.wiring = null
   }
@@ -117,7 +129,49 @@ export class ClientSockets {
       }
     })
     this.wiring = wiring
+    this.stopWatchingAccount = desktopDirect.watch(() =>
+      this.startSelfHostedRelayHost(wiring, e2eeKeypair)
+    )
+    this.startSelfHostedRelayHost(wiring, e2eeKeypair)
     return wiring
+  }
+
+  private startSelfHostedRelayHost(wiring: MobileSocketWiring, e2eeKeypair: E2EEKeypair): void {
+    this.selfHostedRelayHost?.stop()
+    this.selfHostedRelayHost = null
+    const account = desktopDirect.account()
+    const hostId = deriveSelfHostedRelayHostId(e2eeKeypair.publicKeyB64)
+    desktopDirect.stats.hostId = hostId
+    if (!account) {
+      return
+    }
+    try {
+      this.selfHostedRelayHost = new SelfHostedRelayHost({
+        websocketUrl: trustedSignalOrigin(account.websocketUrl),
+        loginCode: account.loginCode,
+        hostId,
+        deviceName: account.deviceName,
+        wiring,
+        onTraffic: desktopDirect.count,
+        onPeerFailure: (reason) => {
+          desktopDirect.stats.error = `对端直连失败：${reason}`
+        },
+        onState: (state, detail) => {
+          desktopDirect.stats.state = state
+          if (state === 'connected') {
+            desktopDirect.stats.error = ''
+          } else if (detail) {
+            desktopDirect.stats.error = detail
+          }
+          const message = detail ? ` ${detail}` : ''
+          console.log(`[self-hosted-relay] ${state}${message}`)
+        }
+      })
+      console.log(`[self-hosted-relay] host id ${hostId}`)
+      this.selfHostedRelayHost.start()
+    } catch (error) {
+      console.error('[self-hosted-relay] Invalid host configuration', error)
+    }
   }
 
   /** One log per socket wiring: a relay close that lands after stop must not touch a later session's counts. */

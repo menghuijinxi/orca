@@ -1,4 +1,5 @@
 import { app, type BrowserWindow } from 'electron'
+import { restoreDirectAccount } from '../../ipc/runtime-environments/direct-account'
 import { findBundledWebClientRoot } from '../../../shared/web-client/bundled-web-client-root'
 import { errorMessage } from '../../../shared/errors/error-message'
 import {
@@ -52,6 +53,7 @@ function installRuntimeRpc(
 ): OrcaRuntimeRpcServer {
   // Migrate pairing credentials from late-resolved userData before switching to the canonical path.
   migrateMobilePairingDataToCanonicalUserDataPath(app.getPath('userData'))
+  restoreDirectAccount()
   // Use OS-assigned ports for concurrent E2E Electron instances to avoid EADDRINUSE.
   const isE2E = Boolean(process.env.ORCA_E2E_USER_DATA_DIR)
   const requestedE2EWsPort = process.env.ORCA_E2E_RUNTIME_WS_PORT

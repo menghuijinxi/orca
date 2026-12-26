@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { verifyFileChunk } from './mobile-file-chunk'
 import { salvagedOptional } from '../../../../src/shared/validation/zod-salvage'
 import { translate } from '../../i18n/mobile-i18n'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
@@ -9,8 +10,7 @@ import type { MobileTerminalArtifactPreviewSource } from '../terminal-artifacts/
 import type { RpcFailure } from '../../transport/rpc/rpc-wire-types'
 import type { SendRequestOptions } from '../../transport/rpc/unvalidated-rpc-request-port'
 import { isMobileMethodUnavailableError } from '../../transport/rpc/mobile-method-unavailable'
-import { decodeCanonicalBase64Bytes } from '../../transport/encryption/base64-byte-codec'
-import { pairedE2EENativeCodec } from '../../transport/encryption/paired-e2ee-native-codec'
+export { decodeChunkBase64 } from './mobile-file-chunk'
 
 export const MOBILE_MEDIA_CHUNK_BYTES = 384 * 1024
 export const MOBILE_MEDIA_MAX_BYTES = 256 * 1024 * 1024
@@ -24,6 +24,10 @@ const mediaStatSchema = z.looseObject({
 
 const mediaChunkSchema = z.looseObject({
   contentBase64: z.string().max((MOBILE_MEDIA_CHUNK_BYTES * 4) / 3),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   bytesRead: z.number().int().min(0).max(MOBILE_MEDIA_CHUNK_BYTES),
   eof: z.boolean(),
   size: salvagedOptional('size', z.number().int().nonnegative()),
@@ -73,6 +77,8 @@ export type MobileMediaDownloadTarget =
   | { source: 'terminalArtifact'; artifact: MobileTerminalArtifactPreviewSource }
 
 export type MobileMediaSink = {
+  resume?(signal: AbortSignal): Promise<number>
+  verify?(): Promise<void>
   append(bytes: Uint8Array): void | Promise<void>
   finish(): string
   dispose(): void
@@ -115,7 +121,6 @@ export type MobileMediaDownloadOptions = {
   reuseCached?: (stat: MobileMediaStat) => string | null | Promise<string | null>
   /** Report the verified final stat right before returning a newly downloaded URI. */
   onCompletedStat?: (stat: MobileMediaStat) => void
-  /** Cap below the 256 MB media ceiling (e.g. chunked image previews). */
   maxBytes?: number
   /** Observe each decoded chunk before finish, e.g. to validate raster image headers. */
   onChunk?: (bytes: Uint8Array) => void
@@ -174,7 +179,7 @@ export async function statMobileMediaTarget(
 export async function downloadMobileFileMedia(
   client: MobileFilePreviewRpcSender,
   media: MobileMediaDownloadTarget,
-  sink: MobileMediaSink | (() => MobileMediaSink),
+  sink: MobileMediaSink | ((stat: MobileMediaStat) => MobileMediaSink),
   signal: AbortSignal,
   onProgress: (bytes: number, total: number) => void,
   download: MobileMediaDownloadOptions = {}
@@ -246,13 +251,20 @@ export async function downloadMobileFileMedia(
       return cachedUri
     }
     if (activeSink === null && typeof sink === 'function') {
-      activeSink = sink()
+      activeSink = sink(stat)
       checkDownloadActive(signal)
     }
     if (activeSink === null) {
       throw new Error('Media sink is unavailable')
     }
-    let offset = 0
+    let offset = (await activeSink.resume?.(signal)) ?? 0
+    checkDownloadActive(signal)
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > stat.size) {
+      throw new Error('Invalid download checkpoint')
+    }
+    if (offset > 0) {
+      onProgress(offset, stat.size)
+    }
     while (offset < stat.size) {
       checkDownloadActive(signal)
       const length = Math.min(MOBILE_MEDIA_CHUNK_BYTES, stat.size - offset)
@@ -265,20 +277,14 @@ export async function downloadMobileFileMedia(
       }
       const chunk = interpretChunk(chunkReply)
       checkDownloadActive(signal)
-      const bytes = decodeChunkBase64(chunk.contentBase64)
-      if (
-        bytes.byteLength !== chunk.bytesRead ||
-        chunk.bytesRead === 0 ||
-        chunk.bytesRead > length ||
-        (chunk.eof && offset + chunk.bytesRead !== stat.size)
-      ) {
-        throw new Error('File changed during download. Retry the preview')
-      }
+      const bytes = verifyFileChunk(chunk, stat, offset, length)
       download.onChunk?.(bytes)
       await activeSink.append(bytes)
       offset += chunk.bytesRead
       onProgress(offset, stat.size)
     }
+    await activeSink.verify?.()
+    checkDownloadActive(signal)
     const { stat: latest } = await statMobileMediaTarget(client, opened.target, options)
     checkDownloadActive(signal)
     if (
@@ -300,15 +306,6 @@ export async function downloadMobileFileMedia(
   } finally {
     signal.removeEventListener('abort', disposeActiveSink)
   }
-}
-
-export function decodeChunkBase64(value: string): Uint8Array {
-  const native = pairedE2EENativeCodec()
-  const bytes = native ? native.decodeBase64(value) : decodeCanonicalBase64Bytes(value)
-  if (!bytes) {
-    throw new Error('File chunk is not valid base64')
-  }
-  return bytes
 }
 
 function checkDownloadActive(signal: AbortSignal): void {

@@ -37,6 +37,10 @@ bool ReadAuthFrame(WebSocket& socket, std::string& hostId,
 {
     beast::flat_buffer buffer;
     socket.read(buffer);
+    if (socket.got_binary() || buffer.size() > 4096)
+    {
+        return false;
+    }
     const auto frame = beast::buffers_to_string(buffer.data());
     const auto body = Json::parse(frame);
     role = body.at("type").get<std::string>();
@@ -44,7 +48,39 @@ bool ReadAuthFrame(WebSocket& socket, std::string& hostId,
     loginCode = body.at("loginCode").get<std::string>();
     deviceName = body.at("deviceName").get<std::string>();
     sessionId = body.value("sessionId", std::string());
-    return role == "host-auth" || role == "client-auth";
+    return !deviceName.empty() && deviceName.size() <= 256 &&
+           ((role == "host-auth" && body.size() == 4) ||
+            (role == "client-auth" && body.size() == 5));
+}
+
+bool IsControlMessage(const Json& body, const std::string& type, bool host)
+{
+    if (type == "keepalive")
+    {
+        return body.size() == 1;
+    }
+    if (type == "offer" || type == "answer")
+    {
+        const auto& sdp = body.at("sdp").get_ref<const std::string&>();
+        return body.size() == 3 && host == (type == "answer") &&
+               sdp.size() <= 32768 && sdp.rfind("v=0", 0) == 0 &&
+               sdp.find("\nm=application ") != std::string::npos &&
+               sdp.find("webrtc-datachannel") != std::string::npos &&
+               sdp.find(" typ relay") == std::string::npos;
+    }
+    if (type == "ice-candidate")
+    {
+        const auto& candidate = body.at("candidate").get_ref<const std::string&>();
+        const auto& mid = body.at("sdpMid").get_ref<const std::string&>();
+        return body.size() == 4 && mid.size() <= 64 && candidate.size() <= 1024 &&
+               candidate.rfind("candidate:", 0) == 0 &&
+               candidate.find_first_of("\r\n") == std::string::npos &&
+               candidate.find(" typ relay") == std::string::npos &&
+               (candidate.find(" typ host") != std::string::npos ||
+                candidate.find(" typ srflx") != std::string::npos ||
+                candidate.find(" typ prflx") != std::string::npos);
+    }
+    return body.size() == 2;
 }
 
 bool IsValidSessionId(const std::string& value)
@@ -63,6 +99,24 @@ void SendJson(const std::shared_ptr<PeerType>& peer, const Json& body)
 {
     peer->WriteSignal(body.dump());
 }
+}
+
+bool RelayWebSocketServer::Peer::NegotiationBudget::Allow(const std::string& type, std::size_t size)
+{
+    if (type == "direct-close")
+    {
+        return true;
+    }
+    if (type == "offer" || type == "answer")
+    {
+        if (descriptionSent)
+        {
+            return false;
+        }
+        descriptionSent = true;
+    }
+    bytes += size;
+    return ++messages <= 132 && bytes <= kMaxSignalMessageBytes;
 }
 
 bool RelayWebSocketServer::Peer::WriteSignal(const std::string& data)
@@ -145,8 +199,8 @@ void RelayWebSocketServer::Stop()
             {
                 peer->MarkInactive();
                 boost::system::error_code closeError;
-        peer->socket->next_layer().socket().cancel(closeError);
-        peer->socket->next_layer().socket().close(closeError);
+                peer->socket->next_layer().socket().cancel(closeError);
+                peer->socket->next_layer().socket().close(closeError);
             }
         }
         peers_.clear();
@@ -165,6 +219,7 @@ void RelayWebSocketServer::Stop()
 void RelayWebSocketServer::RevokeViewer(const std::string& hostId, std::int64_t viewerUserId)
 {
     std::vector<std::shared_ptr<Peer>> revoked;
+    std::shared_ptr<Peer> host;
     {
         std::lock_guard<std::mutex> lock(hostsMutex_);
         const auto found = hosts_.find(hostId);
@@ -172,6 +227,7 @@ void RelayWebSocketServer::RevokeViewer(const std::string& hostId, std::int64_t 
         {
             return;
         }
+        host = found->second.peer.lock();
         auto& clients = found->second.clients;
         clients.erase(std::remove_if(clients.begin(), clients.end(), [&](const auto& client) {
                           const auto peer = client.lock();
@@ -194,6 +250,11 @@ void RelayWebSocketServer::RevokeViewer(const std::string& hostId, std::int64_t 
         boost::system::error_code ignored;
         peer->socket->next_layer().socket().cancel(ignored);
         peer->socket->next_layer().socket().close(ignored);
+        if (host)
+        {
+            SendJson(host, {{"type", "signal"},
+                            {"message", {{"type", "direct-close"}, {"sessionId", peer->sessionId}}}});
+        }
     }
 }
 
@@ -356,7 +417,8 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
             {
                 std::lock_guard<std::mutex> lock(hostsMutex_);
                 auto found = hosts_.find(hostId);
-                if (found == hosts_.end() || found->second.peer.lock() != host)
+                if (found == hosts_.end() || found->second.peer.lock() != host ||
+                    !authorizeClient_(userId, hostId))
                 {
                     webSocket->close(websocket::close_code::policy_error);
                     return;
@@ -446,6 +508,11 @@ bool RelayWebSocketServer::ReadAndValidateSignal(const std::shared_ptr<Peer>& pe
             SendDirectOnlyError(peer, "unsupported_signal_type");
             return false;
         }
+        if (!IsControlMessage(body, type, peer->sessionId.empty()))
+        {
+            SendDirectOnlyError(peer, "invalid_control_message");
+            return false;
+        }
         if (type != "keepalive")
         {
             const auto sessionId = body.value("sessionId", std::string());
@@ -490,9 +557,20 @@ void RelayWebSocketServer::HandleHostSignal(const std::string& hostId,
             const auto client = FindClient(hostId, body.at("sessionId").get<std::string>());
             if (client)
             {
+                const auto type = body.at("type").get<std::string>();
+                if (!client->fromHost.Allow(type, signal.size()))
+                {
+                    SendDirectOnlyError(peer, "negotiation_limit");
+                    return;
+                }
                 SendJson(client, {{"type", "signal"},
                                   {"fromDevice", peer->deviceName},
                                   {"message", body}});
+                if (type == "direct-close")
+                {
+                    boost::system::error_code ignored;
+                    client->socket->next_layer().socket().shutdown(Tcp::socket::shutdown_both, ignored);
+                }
             }
         }
     }
@@ -518,6 +596,16 @@ void RelayWebSocketServer::HandleClientSignal(const std::string& hostId,
             if (body.at("type").get<std::string>() == "keepalive")
             {
                 continue;
+            }
+            const auto type = body.at("type").get<std::string>();
+            if (type == "direct-close")
+            {
+                return;
+            }
+            if (!peer->fromViewer.Allow(type, signal.size()))
+            {
+                SendDirectOnlyError(peer, "negotiation_limit");
+                return;
             }
             const auto host = FindHost(hostId);
             if (!host)
@@ -608,15 +696,28 @@ void RelayWebSocketServer::RemoveHost(const std::string& hostId, const std::shar
 
 void RelayWebSocketServer::RemoveClient(const std::string& hostId, const std::shared_ptr<Peer>& peer)
 {
-    std::lock_guard<std::mutex> lock(hostsMutex_);
-    const auto found = hosts_.find(hostId);
-    if (found == hosts_.end())
+    std::shared_ptr<Peer> host;
     {
-        return;
+        std::lock_guard<std::mutex> lock(hostsMutex_);
+        const auto found = hosts_.find(hostId);
+        if (found == hosts_.end())
+        {
+            return;
+        }
+        auto& clients = found->second.clients;
+        clients.erase(std::remove_if(clients.begin(), clients.end(), [&](const auto& client) {
+                          if (client.lock() == peer)
+                          {
+                              host = found->second.peer.lock();
+                              return true;
+                          }
+                          return client.expired();
+                      }),
+                      clients.end());
     }
-    auto& clients = found->second.clients;
-    clients.erase(std::remove_if(clients.begin(), clients.end(), [&peer](const auto& client) {
-                      return client.expired() || client.lock() == peer;
-                  }),
-                  clients.end());
+    if (host)
+    {
+        SendJson(host, {{"type", "signal"},
+                        {"message", {{"type", "direct-close"}, {"sessionId", peer->sessionId}}}});
+    }
 }

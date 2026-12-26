@@ -1,5 +1,9 @@
 import type { RelayedWslHostMachine } from '../../../shared/remote-runtime/relay/relayed-wsl-host-view'
 import { ipcRenderer } from 'electron'
+import type {
+  DirectAccountRequest,
+  DirectAccountStatus
+} from '../../../shared/remote-runtime/self-hosted/desktop-contract'
 import { subscribeToIpc } from '../subscribe-to-ipc'
 import {
   RUNTIME_HOST_STATUS_CHANNEL,
@@ -41,6 +45,8 @@ import { runtimePortForwardsApi } from './runtime-port-forwards-api'
 import { getWslHostsApi } from '../wsl/wsl-hosts-api'
 
 export const runtimeEnvironmentsApi = {
+  directAccount: (request: DirectAccountRequest): Promise<DirectAccountStatus> =>
+    ipcRenderer.invoke('runtimeEnvironments:directAccount', request),
   desktopCreatedChatIds: (): Promise<string[]> =>
     ipcRenderer.invoke('runtimeEnvironments:desktopCreatedChatIds'),
   getStatusSnapshots: (): Promise<RuntimeHostStatusSnapshot[]> =>

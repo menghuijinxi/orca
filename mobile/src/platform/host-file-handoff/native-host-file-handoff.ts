@@ -27,6 +27,7 @@ import { discardUnreturnedMediaFile, freshCacheFolder } from '../media-picking/n
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { recomputeOn } from '../../hooks/recompute-on'
 import { clientToken } from '../../transport/rpc/rpc-client-token'
+import { resumableFileSink } from './resumable-file-sink'
 import {
   clearCachedHandoff,
   findReusableCacheEntry,
@@ -118,6 +119,7 @@ export function createNativeHostFileHandoff(options: {
   noun: string
   outdatedHostCode: BridgeNativeRefusalCode
   allowEmpty: boolean
+  downloadHostId?: string
   readClient: () => RpcClient | null
   isFocused: () => boolean
   beforeDownload?: (request: HostFileRequest) => Promise<void>
@@ -176,15 +178,25 @@ export function createNativeHostFileHandoff(options: {
       const uri = await downloadMobileFileMedia(
         scoped,
         { worktreeId, relativePath },
-        () => {
+        (stat) => {
           clearCachedHandoff(options.folder)
-          stagedFile = new FsFile(freshCacheFolder(options.folder), basename)
-          return cacheFileSink(stagedFile)
+          const file = new FsFile(freshCacheFolder(options.folder), basename)
+          stagedFile = file
+          return options.downloadHostId
+            ? resumableFileSink(
+                file,
+                () => filePresentationUri(file),
+                options.downloadHostId,
+                key,
+                stat
+              )
+            : cacheFileSink(file)
         },
         controller.signal,
         () => {},
         {
           allowEmpty: options.allowEmpty,
+          maxBytes: options.downloadHostId ? Number.MAX_SAFE_INTEGER : MOBILE_MEDIA_MAX_BYTES,
           reuseCached: async (stat) => {
             const hit = findReusableCacheEntry(options.folder, token, generation, key, stat)
             if (!hit) {
@@ -262,7 +274,7 @@ function isAppForeground(): boolean {
 export function useNativeHostFileHandoff<Handoff extends { dispose: () => void }>(
   hostId: string,
   sessionId: string | null,
-  create: (readClient: () => RpcClient | null, isFocused: () => boolean) => Handoff
+  create: (readClient: () => RpcClient | null, isFocused: () => boolean, hostId: string) => Handoff
 ): Handoff {
   const { client } = useHostClient(hostId)
   const navigation = useNavigation()
@@ -276,10 +288,11 @@ export function useNativeHostFileHandoff<Handoff extends { dispose: () => void }
       recomputeOn([sessionId], () =>
         create(
           () => clientRef.current,
-          () => navigation.isFocused() && isAppForeground()
+          () => navigation.isFocused() && isAppForeground(),
+          hostId
         )
       ),
-    [create, navigation, sessionId]
+    [create, navigation, sessionId, hostId]
   )
   useFocusEffect(useCallback(() => () => handoff.dispose(), [handoff]))
   useEffect(() => {

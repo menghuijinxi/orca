@@ -7,6 +7,7 @@ import type {
   PendingRuntimeSubscription
 } from './subscriptions/runtime-environment-subscription-setup'
 import { ipcMain } from 'electron'
+import { handleDirectAccount } from './direct-account'
 import { getRuntimeEnvironmentRegistryRoot } from './catalog/runtime-environment-registry-root'
 import { listEnvironments } from '../../../shared/remote-runtime/host-store/runtime-environment-store'
 import type { Store } from '../../persistence/loading-store/store'
@@ -274,6 +275,7 @@ export async function registerRuntimeEnvironmentHandlers(
     ipcMain.removeHandler(channel)
   }
   ipcMain.removeAllListeners('runtimeEnvironments:subscriptionBinary')
+  ipcMain.handle('runtimeEnvironments:directAccount', handleDirectAccount)
   registerRuntimeEnvironmentConnectivityHandlers({
     store,
     getUserDataPath,

@@ -45,14 +45,14 @@ export function AccountStartScreen() {
         <>
           <AccountButton
             tone="primary"
-            icon={<ScanQrCode size={18} color={colors.bgBase} strokeWidth={2.2} />}
-            label={t('account.start.scan', 'Scan QR code')}
-            onPress={() => router.push('/pair-scan')}
+            label={t('settings.selfHostedRelay.title', '自建账号 · P2P 直连')}
+            onPress={() => router.push('/self-hosted-relay')}
           />
           <Text style={styles.or}>{t('account.start.or', 'or')}</Text>
           <AccountButton
-            label={t('account.signIn.title', 'Sign in to Orca')}
-            onPress={() => router.push('/sign-in')}
+            icon={<ScanQrCode size={18} color={colors.textMuted} strokeWidth={2.2} />}
+            label={t('account.start.scan', 'Scan QR code')}
+            onPress={() => router.push('/pair-scan')}
           />
         </>
       }
@@ -62,7 +62,10 @@ export function AccountStartScreen() {
         {t('account.start.title', 'Your agents,\non your phone')}
       </Text>
       <Text style={[text.message, text.centred, styles.message]}>
-        {t('account.start.message', 'Scan the code in Orca on your computer, or sign in.')}
+        {t(
+          'account.start.directMessage',
+          '先登录自建账号，再扫描电脑上的手机配对二维码。无需 Orca 云账号。'
+        )}
       </Text>
       {/* Large text needs the room more than a centred logo. */}
       {largeText ? null : <View style={styles.headerBalance} />}

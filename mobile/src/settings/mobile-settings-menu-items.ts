@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Mic,
   MonitorSmartphone,
+  Network,
   Shield,
   SunMoon,
   Terminal,
@@ -81,6 +82,12 @@ export function mobileSettingsMenuGroups({
         label: t('settings.menuItems.browser', 'Browser'),
         icon: Globe,
         onPress: () => push('/browser-settings')
+      },
+      {
+        id: 'selfHostedRelay',
+        label: t('settings.menuItems.selfHostedRelay', '自建账号 · P2P 直连'),
+        icon: Network,
+        onPress: () => push('/self-hosted-relay')
       }
     ],
     [

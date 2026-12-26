@@ -9,6 +9,29 @@ import {
   type PairingCandidateWinner
 } from './pairing-candidate-race'
 import type { PairingCandidateClient } from './mobile-relay-physical-client'
+import { directSocketFactory } from '../transport/p2p/self-hosted-direct-socket'
+import {
+  preloadSelfHostedRelayAccount,
+  readSelfHostedRelayAccount
+} from '../transport/p2p/self-hosted-relay-account'
+import { attributePairingLogPath } from '../diagnostics/connection/pairing-log-path'
+
+export async function directPairingOptions(
+  platform: string,
+  publicKey: string,
+  options?: ConnectOptions
+): Promise<ConnectOptions> {
+  const base = { ...options, onLog: attributePairingLogPath('direct', options?.onLog) }
+  if (platform === 'web') {
+    return base
+  }
+  await preloadSelfHostedRelayAccount()
+  const { account } = readSelfHostedRelayAccount()
+  if (!account) {
+    throw new Error('请先登录自建直连账号')
+  }
+  return { ...base, createSocket: directSocketFactory(account, publicKey) }
+}
 
 /**
  * A Relay offer with nothing to advertise carries the desktop's own loopback listener, which a phone

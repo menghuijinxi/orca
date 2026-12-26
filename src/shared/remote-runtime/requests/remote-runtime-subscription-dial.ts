@@ -1,5 +1,6 @@
 import type { Socket } from 'node:net'
 import WebSocket from 'ws'
+import { dialRuntimeSocket } from '../self-hosted/desktop-direct-socket'
 import { abortSignalReason } from '../../concurrency/abort-signal-reason'
 import { closeRemoteRuntimeSocket } from '../remote-runtime-socket-close'
 import type { PairedRuntimeConnection } from '../pairing/paired-runtime-connection'
@@ -216,7 +217,7 @@ export function dialRemoteRuntimeSubscription<TResult>({
       options?.connectTimeoutMs
     )
     try {
-      ws = new WebSocket(connection.endpoint, connectOptions)
+      ws = dialRuntimeSocket(connection, connectOptions)
     } catch (error) {
       const message = errorMessage(error)
       fail(new RemoteRuntimeClientError('invalid_argument', `Invalid remote endpoint: ${message}`))

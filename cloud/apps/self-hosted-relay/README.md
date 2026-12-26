@@ -1,18 +1,40 @@
-# Orca 自托管 Relay 服务端
+# Orca 自托管直连信令服务端
 
-项目级需求和流量约束见 `docs/self-hosted-relay-requirements.md`，穿透方案见 `direct-transport.md`。特别注意：公网服务端只能承担控制面、账号、配对和穿透信令，不能默认承载所有远程会话的数据流量。
+部署、配对和测试步骤见 `TESTING.md`，协议见 `direct-transport.md`，项目级要求见仓库中的 `docs/self-hosted-relay-requirements.md`。程序沿用 `orca-relay-server.exe` 文件名，但仅处理信令，不提供数据中继。不能直连就失败。
 
 当前实现提供独立账号 API、SQLite 存储、一次性设备配对，以及仅用于 ICE/SDP 的 WebSocket 信令通道。认证流程复用 DiffTool 的 `AuthModule`；服务端进程本身使用 C++17。
 
 ## 本地构建
 
-需要 Visual Studio 2022 C++ 工具链、CMake、Ninja、DiffTool 的 vcpkg 依赖环境，以及本机 DiffTool 源码。默认模块位置为 `E:/Project/CMakeProject/DiffTool/AuthModule`，可通过 `DIFFTOOL_AUTH_MODULE_DIR` 覆盖。
+需要 Visual Studio 2022 C++ 工具链、CMake、DiffTool 的静态 vcpkg 依赖环境，以及本机 DiffTool 源码。默认模块位置为 `E:/Project/CMakeProject/DiffTool/AuthModule`，可通过 `DIFFTOOL_AUTH_MODULE_DIR` 覆盖。在 Orca 仓库根目录执行：
 
-构建生成 `out/self-hosted-relay/orca-relay-server.exe`。它使用静态 MSVC runtime 和 DiffTool 当前的静态 vcpkg 依赖。
+```powershell
+cmake -S cloud/apps/self-hosted-relay -B out/self-hosted-relay -G "Visual Studio 17 2022" -A x64 `
+  -DCMAKE_TOOLCHAIN_FILE=E:/Project/CMakeProject/out/vcpkg/scripts/buildsystems/vcpkg.cmake `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static -DORCA_RELAY_INCLUDE_IP_HTTPS=ON
+cmake --build out/self-hosted-relay --config Release --parallel 3
+cmake --install out/self-hosted-relay --config Release --prefix dist/self-hosted-relay
+```
+
+`ORCA_RELAY_INCLUDE_IP_HTTPS=ON` 从 DiffTool 的 `scripts/windows` 复制通用安装程序，预设本服务的 API、WSS 路由和请求体限制，不写入公网 IP、邮箱或证书。若只构建 EXE 和启动脚本可省略该选项。CMake 本身不下载 Nginx 或 simple-acme；若需离线提供工具，将安装脚本指定版本的官方 ZIP 放在 `deploy` 下。
+
+### 打包三端测试版
+
+在仓库根目录准备好上述服务端安装目录、Windows x64 安装包、Android arm64 APK，以及 `nginx-1.31.6.zip` 和 `simple-acme.v2.4.0.2350.win-x64.trimmed.zip` 两个原始工具包。按实际路径运行：
+
+```powershell
+.\cloud\apps\self-hosted-relay\tools\package-test-kit.ps1 `
+  -ServerDir dist/self-hosted-relay -ToolsDir out/offline-tools `
+  -WindowsSetup dist/p2p-installer/orca-windows-setup.exe `
+  -AndroidApk mobile/android/app/build/outputs/apk/release/app-release.apk `
+  -Destination "dist/Orca-P2P-test-$(git rev-parse --short HEAD)"
+```
+
+输出目录必须不存在。脚本核对工具包 SHA-256，仅按白名单封装服务端并解压逐项比对，另提供客户端、验收指南和 `SHA256SUMS.txt`。不要把运行过的 `server` 目录重新压缩分发，其中可能含有本地账号数据。
 
 ## 本地启动
 
-默认只监听 loopback，适合先在本机验证：
+建议运行 `start-orca.cmd`。也可以从服务端目录直接运行 EXE，默认只监听 loopback：
 
 ```powershell
 $env:ORCA_RELAY_BIND = "127.0.0.1"
@@ -26,7 +48,7 @@ $env:ORCA_RELAY_WS_BIND = "127.0.0.1"
 
 ## API
 
-- `GET /`、`GET /health`：服务健康状态；根路径兼容 DiffTool 的 Nginx IP HTTPS 部署检查。
+- `GET /`、`GET /health`：服务健康状态，返回 `transport: "direct-only"` 和 `serverDataRelay: false`；根路径兼容 DiffTool 的 Nginx IP HTTPS 部署检查。
 - `GET /v1/config`：返回客户端密码盐和公开服务地址。
 - `POST /v1/auth/register`：注册 `{username,email,phone,passwordHash}`。
 - `POST /v1/auth/login`：登录 `{loginName,passwordHash,deviceName,clientKind,remember}`。
@@ -46,20 +68,61 @@ $env:ORCA_RELAY_WS_BIND = "127.0.0.1"
 - 后续只允许小型文本信令消息：`offer`、`answer`、`ice-candidate`、`ice-complete`、`direct-ready`、`direct-close`、`keepalive`。除 `keepalive` 外，每条消息都必须带对应 `sessionId`。
 - 信令转发格式为 `{"type":"signal","fromDevice":"...","message":{...}}`。服务端按 `sessionId` 将主机消息定向发给对应 viewer，不再向同一主机的所有手机广播。
 - **禁止二进制帧、终端输出、网页、图片和文件通过该 WebSocket 转发。** 二进制帧收到 `binary_data_relay_disabled`，未知消息收到 `unsupported_signal_type`，随后连接断开。
-- 单条信令上限为 64 KiB；当前服务限制 64 条总连接、每主机最多 16 个 viewer。
+- HTTP 请求体不超过 16 KiB；单条信令上限为 64 KiB，每次协商每方向最多 132 条且合计不超过 64 KiB（保活和关闭不计入协商预算）。当前服务限制 64 条信令连接、每主机最多 16 个 viewer。
 - 旧路径 `/v1/host/{hostId}`、`/v1/connect/{hostId}` 已停用，不再提供数据中继。
 
-## 尚未完成
+## Orca 客户端测试接入
+
+桌面端和手机端现在都能使用自托管账号信令建立点对点 DataChannel。服务器只转发协商消息；桌面和手机之间的 RPC、E2EE 帧及二进制消息直接经 DataChannel 传输。没有 TURN 配置，也没有服务器流量回退。
+
+主机 ID 由 Orca 配对公钥稳定生成：`orca-` 加上公钥 Base64 文本 UTF-8 字节的 SHA-256 小写十六进制。手机和桌面自动使用同一算法，无需手工填写主机 ID。
+
+测试包使用图形界面登录，不需要设置环境变量。开发时如需手动指定已有凭据，可在桌面端启动前设置：
+
+```powershell
+$env:ORCA_SELF_HOSTED_RELAY_WEBSOCKET_URL = "wss://公网IPv4"
+$env:ORCA_SELF_HOSTED_RELAY_LOGIN_CODE = "<桌面账号登录返回的 loginCode>"
+$env:ORCA_SELF_HOSTED_RELAY_DEVICE_NAME = "Orca Desktop"
+```
+
+`ORCA_SELF_HOSTED_RELAY_DEVICE_NAME` 必须与生成登录凭据时的设备名一致；缺省值为 `Orca Desktop`。公网必须使用 `wss://`。启动后桌面日志会打印 `host id` 和信令连接状态。
+
+手机端打开“设置 → 自建账号 · P2P 直连”，填写服务端 HTTPS 地址并登录或注册自建账号。使用主机所有者账号时不需要额外的账号授权码；跨账号访问时，先在主机创建一次性授权码，再在手机设置页兑换。两种情况都需要设备配对。
+
+命令行辅助工具（在源码的 `cloud/apps/self-hosted-relay` 下运行，不随服务端发布）：
+
+```powershell
+node tools/account-cli.cjs register https://公网IPv4 <用户名> <邮箱> <手机号>
+node tools/account-cli.cjs login https://公网IPv4 <用户名或邮箱> "Orca Desktop"
+$env:ORCA_RELAY_LOGIN_CODE = "<上一步输出的 loginCode>"
+node tools/account-cli.cjs pairing-code https://公网IPv4 <host-id> "Orca Desktop"
+```
+
+`login` 命令会提示输入密码，也可以通过 `ORCA_RELAY_PASSWORD` 传入。桌面创建配对码后，在手机端登录另一个自建账号并兑换。不要把 `loginCode` 或配对码写入公共日志。
+
+**手机和另一台 PC 仍需通过设备配对获得该电脑的 E2EE 凭据。** 自建账号只负责信令访问，不替代设备身份校验。PC 互看要分别授权两个方向。设备配对链接中的公钥用于识别目标主机，客户端经 WebRTC 发起设备认证。
+
+## 当前测试范围与未完成项
+
+当前已具备：
+
+- C++ 服务端账号、登录、一次性配对、撤销与会话级 SDP/ICE 信令。
+- Windows 桌面端以进程内 `node-datachannel` 作为 WebRTC 主机及查看端；Android 以 `react-native-webrtc` 作为查看端。两者使用现有 E2EE/RPC，工作区文件可在 Android 上分块下载和重试。
+- 在独立临时数据目录启动服务端，设置 `ORCA_RELAY_TEST_HTTP_URL` 和 `ORCA_RELAY_TEST_WS_URL`，再在源码的 `cloud/apps/self-hosted-relay` 下执行以下验证。脚本会写入测试账号和配对数据，请勿指向生产库。
+
+```powershell
+$env:ORCA_BACKGROUND_LAUNCH = "1"
+node tests/relay-smoke.cjs
+node tools/direct-runtime-smoke.cjs --large-file
+```
+
+第一项覆盖信令鉴权、会话隔离和 DataChannel 直传。第二项使用加密 RPC、真实端口转发和本地文件分块读取，验证 HTTP、SSE、WebSocket，以及 257 MiB 随机文件断线重连后按偏移续传。测试文件的 RPC 处理器由脚本提供，不是 Android 原生文件界面；真机、公网 NAT、公开证书签发和更新需部署后验证。
 
 服务端本身提供 HTTP 和 WebSocket，不在 C++ 进程内终止 TLS。公网部署时按 DiffTool 的 IP HTTPS 方案由 Nginx 终止 TLS，Relay 两个后端端口继续只监听 `127.0.0.1`。入站只开放 TCP 80/443；不要把 `8080`/`8081` 直接暴露到公网。
 
-本机冒烟测试覆盖账号、配对、双 viewer 会话级信令隔离、撤销断连和数据帧拒绝；它没有建立真实 ICE 连接。Orca 桌面端和手机端目前还没有接入这些新 API/首帧协议。下一步是把 `libdatachannel + libjuice` 嵌入两端，使用上述信令交换 SDP/ICE，然后把终端、网页、图片和文件全部承载在点对点 DataChannel 上。
-
-本服务**不会提供服务器数据中转兜底**。直连/打洞失败时必须明确显示失败原因并结束本次远程会话；不能自动切换为 WebSocket、HTTP 或其它服务器中继。这样可以保证公网服务器流量不会随会话数据量增长。
-
 ## DiffTool Nginx IP HTTPS 接入
 
-DiffTool 的 Windows IP HTTPS 安装脚本支持单个 HTTP 后端端口。先让它将 HTTPS 默认站点代理到 Relay HTTP API 的 `8080`，再把 `deploy/nginx-relay-websocket-location.conf` 内容粘贴到生成的 HTTPS `server` 块内。该片段把 `/v1/signal/host/` 和 `/v1/signal/client/` 升级转发到 WebSocket 端口 `8081`；其它路径继续由已有的 `location /` 转发到 `8080`。片段使用 DiffTool 配置定义的 `$ip_proxy_upgrade`。
+测试包的 DiffTool 安装脚本已自动插入 `deploy/nginx-relay-websocket-location.conf`，不要重复添加。已有 Nginx 时可参考此片段手工合并：在 `http` 块定义 `map $http_upgrade $ip_proxy_upgrade { default upgrade; '' close; }`，在 HTTPS `server` 块中设置 `client_max_body_size 16k;` 和信令路由，将普通 API 指向 `127.0.0.1:8080`。仅信令 WebSocket 升级到 `127.0.0.1:8081`。
 
 在启动 Relay 的 PowerShell 窗口中设置公开地址，然后启动 EXE：
 
