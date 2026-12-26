@@ -1,5 +1,7 @@
 # Orca 自托管 Relay 服务端
 
+项目级需求和流量约束见 `docs/self-hosted-relay-requirements.md`。特别注意：公网服务端只能承担控制面、账号、配对和穿透信令，不能默认承载所有远程会话的数据流量。
+
 当前实现提供独立账号 API、SQLite 存储、一次性设备配对，以及 WebSocket 文本/二进制帧中继。认证流程复用 DiffTool 的 `AuthModule`；中继进程本身使用 C++17。
 
 ## 本地构建
@@ -49,6 +51,8 @@ $env:ORCA_RELAY_WS_BIND = "127.0.0.1"
 服务端本身提供 HTTP 和 WebSocket，不在 C++ 进程内终止 TLS。公网部署时按 DiffTool 的 IP HTTPS 方案由 Nginx 终止 TLS，Relay 两个后端端口继续只监听 `127.0.0.1`。入站只开放 TCP 80/443；不要把 `8080`/`8081` 直接暴露到公网。
 
 Orca 桌面端和手机端目前也还没有接入这些新 API/首帧协议。完成客户端登录、主机登记、配对 UI 和 HTTPS/WSS 接入后，才能用 Orca 应用做端到端验证。本地 `tests/relay-smoke.cjs` 目前覆盖账号、跨账号配对/撤销及双向 8 MiB 帧转发。
+
+当前实现也**不满足“所有远程会话必须走穿透、不能默认服务器中转”的硬性要求**。后续必须先实现控制面/数据面分离和真实穿透链路，再接入 Orca 的终端、网页、图片和文件功能。
 
 ## DiffTool Nginx IP HTTPS 接入
 
