@@ -1,9 +1,13 @@
 // The cloud relay on any host: the desktop app, Electron `orca serve` and orcad.
 import { recordRelayHistory } from '../../observability/relay-history'
 import { onSystemResume } from '../../power/system-power-lifecycle'
-import { getOrcaCloudAuthConfig } from '../../orca-profiles/cloud-auth/profile-cloud-auth-config'
+import {
+  getOrcaCloudAuthConfig,
+  isPackagedOrcaBuild
+} from '../../orca-profiles/cloud-auth/profile-cloud-auth-config'
 import { onTeamFeatureBlockChanged } from '../../orca-profiles/cloud-auth/active-team-capabilities'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../../shared/orca-profiles/orca-cloud-team-policy'
+import { resolveMobilePairingRelayDirectorUrl } from '../../../shared/remote-runtime/pairing/mobile-pairing-relay-settings'
 import type { OrcaRuntimeRpcServer } from '../rpc/server/runtime-rpc'
 import { RELAY_HOST_CLOSE_REASON } from '../../../shared/remote-runtime/relay/relay-host-close-reason'
 import type { MobileRelayStatusPublisher } from '../../../shared/remote-runtime/relay/mobile-relay-status'
@@ -14,6 +18,7 @@ export type RelayHostOptions = {
   runtimeRpc: OrcaRuntimeRpcServer
   /** This host's own data folder, so the relay serves its own Orca account and keys. */
   userDataPath: string
+  getRelayDirectorUrl: () => string | null | undefined
   appVersion: string
   // App-owned fetchers must not run ahead of the persisted proxy.
   whenNetworkReady: Promise<unknown>
@@ -25,6 +30,8 @@ export type RelayHostOptions = {
 export type RelayHost = {
   /** A sign-in or account switch: retry a refused install and re-read who the relay serves. */
   accountChanged: () => void
+  /** Rebuild the connection when the user changes the Relay director. */
+  relayDirectorChanged: () => void
   /** Before revoking: refuse installs until the next sign-in and tell paired phones it signed out. */
   signOutStarted: () => void
   /** Quit or relaunch: close now without looking like a sign-out. */
@@ -48,9 +55,15 @@ export function installRelayHost(options: RelayHostOptions): RelayHost {
       if (!cloudAuth.configured) {
         return null
       }
+      const customRelayDirectorUrl = resolveMobilePairingRelayDirectorUrl(
+        options.getRelayDirectorUrl(),
+        !isPackagedOrcaBuild()
+      )
       const { DesktopRelayService } = await import('./desktop-relay-service')
       return new DesktopRelayService({
-        authConfig: cloudAuth.config,
+        authConfig: customRelayDirectorUrl
+          ? { ...cloudAuth.config, relayDirectorUrl: customRelayDirectorUrl }
+          : cloudAuth.config,
         userDataPath: options.userDataPath,
         appVersion: options.appVersion,
         runtimeRpc: options.runtimeRpc,
@@ -84,6 +97,17 @@ export function installRelayHost(options: RelayHostOptions): RelayHost {
       signingOut = false
       void installer.authChanged()
       service?.authMutated()
+    },
+    relayDirectorChanged: () => {
+      if (signingOut || options.isFenced()) {
+        return
+      }
+      service = null
+      void installer.restart().then((installed) => {
+        if (!installed) {
+          service = null
+        }
+      })
     },
     signOutStarted: () => {
       signingOut = true

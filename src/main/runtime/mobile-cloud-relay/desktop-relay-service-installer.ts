@@ -22,6 +22,7 @@ export type DesktopRelayServiceInstaller = {
   // Sign-out: refuse installs, including one already waiting, until the next auth change.
   suspend(): void
   authChanged(): Promise<boolean>
+  restart(): Promise<boolean>
 }
 
 function pairingProviderFor(service: DesktopRelayService): MobileRelayPairingProvider {
@@ -39,11 +40,12 @@ export function createDesktopRelayServiceInstaller(
   options: DesktopRelayServiceInstallerOptions
 ): DesktopRelayServiceInstaller {
   let installed: DesktopRelayService | null = null
-  let pending: Promise<boolean> | null = null
+  let pending: { revision: number; promise: Promise<boolean> } | null = null
   let suspended = false
-  const install = async (): Promise<boolean> => {
+  let revision = 0
+  const install = async (installRevision: number): Promise<boolean> => {
     await options.whenNetworkReady
-    if (installed || suspended || options.isFenced()) {
+    if (installRevision !== revision || installed || suspended || options.isFenced()) {
       return installed !== null
     }
     try {
@@ -51,7 +53,7 @@ export function createDesktopRelayServiceInstaller(
       if (!service) {
         return false
       }
-      if (installed || suspended || options.isFenced()) {
+      if (installRevision !== revision || installed || suspended || options.isFenced()) {
         // Construction already subscribed it to system wakes.
         service.stop()
         return installed !== null
@@ -70,10 +72,17 @@ export function createDesktopRelayServiceInstaller(
     if (installed) {
       return Promise.resolve(true)
     }
-    pending ??= install().finally(() => {
-      pending = null
+    const installRevision = revision
+    if (pending?.revision === installRevision) {
+      return pending.promise
+    }
+    const promise = install(installRevision).finally(() => {
+      if (pending?.promise === promise) {
+        pending = null
+      }
     })
-    return pending
+    pending = { revision: installRevision, promise }
+    return promise
   }
   return {
     ensure,
@@ -81,6 +90,16 @@ export function createDesktopRelayServiceInstaller(
       suspended = true
     },
     authChanged: () => {
+      suspended = false
+      return ensure()
+    },
+    restart: () => {
+      revision += 1
+      const previous = installed
+      installed = null
+      options.runtimeRpc.setMobileRelayPairingProvider(null)
+      previous?.fenceAndCloseNow()
+      previous?.stop()
       suspended = false
       return ensure()
     }

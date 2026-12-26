@@ -252,7 +252,7 @@ it('keeps agent provider credentials local to the desktop settings UI', async ()
     )
 
   await expect(
-    dispatch({ caller: { kind: 'desktop' }, clientKind: 'desktop' }, 'settings.get', null)
+    dispatch({ caller: { kind: 'desktop' }, clientKind: 'runtime' }, 'settings.get', null)
   ).resolves.toMatchObject({
     ok: true,
     result: {

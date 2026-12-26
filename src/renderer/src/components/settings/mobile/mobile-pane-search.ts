@@ -43,6 +43,24 @@ export function shouldOpenMobilePairingAddress(searchQuery: string): boolean {
 
 export const getMobilePaneSearchEntries = createLocalizedCatalog(() => [
   {
+    title: translate(
+      'auto.components.settings.mobile.pane.search.relayDirectorTitle',
+      'Relay server'
+    ),
+    description: translate(
+      'auto.components.settings.mobile.pane.search.relayDirectorDescription',
+      'Set a self-hosted Relay director for mobile traffic.'
+    ),
+    keywords: searchKeywords([
+      ['auto.components.settings.mobile.pane.search.6db86f445f', 'mobile'],
+      ['auto.components.settings.mobile.pane.search.e4f4daea0e', 'relay'],
+      ['auto.components.settings.mobile.pane.search.e518cbd61c', 'pair'],
+      ['auto.components.settings.mobile.pane.search.customRelay', 'self-hosted'],
+      ['auto.components.settings.mobile.pane.search.customRelayTunnel', 'tunnel'],
+      ['auto.components.settings.mobile.pane.search.customRelayChinese', '内网穿透']
+    ])
+  },
+  {
     targetSectionId: MOBILE_SETTING_ANCHORS.pairing,
     title: translate('auto.components.settings.mobile.pane.search.1dcb1d1a11', 'Mobile pairing'),
     description: translate(

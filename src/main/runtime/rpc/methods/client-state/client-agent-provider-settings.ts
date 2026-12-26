@@ -10,7 +10,7 @@ export type ProviderSettingsProjection = {
 }
 
 export const isLocalDesktopProviderSettingsCaller = (ctx: RpcContext): boolean =>
-  ctx.clientKind === 'desktop' && ctx.caller?.kind === 'desktop' && ctx.plugin === undefined
+  ctx.caller?.kind === 'desktop' && ctx.plugin === undefined
 
 export const isPairedDesktopPerson = (ctx: RpcContext): boolean =>
   ctx.callerScope?.kind === 'runtime-paired' &&
@@ -39,7 +39,7 @@ export function projectAgentProviderSettingsForCaller<T extends ProviderSettings
         Object.entries(settings.agentDefaultEnv).map(([agent, env]) => [
           agent,
           Object.fromEntries(
-            Object.entries(env).filter(([name]) => !profileEnvNames.get(agent)?.has(name))
+            Object.entries(env ?? {}).filter(([name]) => !profileEnvNames.get(agent)?.has(name))
           )
         ])
       )

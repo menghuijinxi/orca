@@ -21,12 +21,25 @@ export function startMainProcessRelayService(runtimeRpc: OrcaRuntimeRpcServer): 
   if (resolveObservabilityConsent().localFileEnabled) {
     void openRelayHistory(join(getLogsDirectory(), 'relay-history.json'))
   }
-  state.core.relayHost = installRelayHost({
+  const relayHost = installRelayHost({
     runtimeRpc,
     userDataPath: getProfileUserDataPath(),
+    getRelayDirectorUrl: () => state.store?.getSettings().mobilePairingRelayDirectorUrl,
     appVersion: app.getVersion(),
     whenNetworkReady: state.initialProxyApplicationReady,
     isFenced: isMainProcessCloudFenced,
     onStatus: publishDesktopRelayStatus
   })
+  const stopWatchingSettings = state.store?.onSettingsChanged((updates) => {
+    if (Object.hasOwn(updates, 'mobilePairingRelayDirectorUrl')) {
+      relayHost.relayDirectorChanged()
+    }
+  })
+  state.core.relayHost = {
+    ...relayHost,
+    stop: () => {
+      stopWatchingSettings?.()
+      relayHost.stop()
+    }
+  }
 }

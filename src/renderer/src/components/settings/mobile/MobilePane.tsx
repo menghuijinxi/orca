@@ -36,6 +36,7 @@ import { copyMobileRelayDiagnostics } from './mobile-relay-diagnostics'
 import { useAutoGenerateMobileQr } from './pairing/mobile-qr-auto-generate'
 import { appStoreActions } from '@/store/actions'
 import { useMobilePairingPolicySync } from './use-mobile-pairing-policy-sync'
+import { MobileRelayDirectorSetting } from './MobileRelayDirectorSetting'
 
 export function MobilePane(): React.JSX.Element {
   const t = useTranslate()
@@ -345,6 +346,8 @@ export function MobilePane(): React.JSX.Element {
       <div data-settings-row="" className="py-4 empty:hidden">
         <MachineNameField id="mobile-machine-name" />
       </div>
+
+      <MobileRelayDirectorSetting />
 
       <div id={MOBILE_SETTING_ANCHORS.pairing} data-settings-row="" className="space-y-6 py-4">
         <MobilePairingSetupSection

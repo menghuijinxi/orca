@@ -1,0 +1,498 @@
+#include "relay-websocket-server.h"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <stdexcept>
+#include <utility>
+
+#include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
+#include <nlohmann/json.hpp>
+
+namespace
+{
+namespace asio = boost::asio;
+namespace beast = boost::beast;
+namespace http = beast::http;
+namespace websocket = beast::websocket;
+using Tcp = asio::ip::tcp;
+using Json = nlohmann::json;
+using WebSocket = websocket::stream<beast::tcp_stream>;
+
+constexpr std::size_t kMaxActiveConnections = 64;
+constexpr std::size_t kMaxClientsPerHost = 16;
+
+std::string PathFromTarget(const std::string& target)
+{
+    const auto query = target.find('?');
+    return target.substr(0, query);
+}
+
+bool ReadAuthFrame(WebSocket& socket, std::string& hostId,
+                   std::string& loginCode, std::string& deviceName, std::string& role)
+{
+    beast::flat_buffer buffer;
+    socket.read(buffer);
+    const auto frame = beast::buffers_to_string(buffer.data());
+    const auto body = Json::parse(frame);
+    role = body.at("type").get<std::string>();
+    hostId = body.at("hostId").get<std::string>();
+    loginCode = body.at("loginCode").get<std::string>();
+    deviceName = body.at("deviceName").get<std::string>();
+    return role == "host-auth" || role == "client-auth";
+}
+
+template <typename PeerType>
+void SendJson(const std::shared_ptr<PeerType>& peer, const Json& body)
+{
+    peer->Write(body.dump(), false);
+}
+}
+
+bool RelayWebSocketServer::Peer::Write(const std::string& data, bool binary)
+{
+    std::lock_guard<std::mutex> lock(writeMutex);
+    if (!active)
+    {
+        return false;
+    }
+    try
+    {
+        socket->binary(binary);
+        socket->write(asio::buffer(data));
+        return true;
+    }
+    catch (...)
+    {
+        active = false;
+        return false;
+    }
+}
+
+void RelayWebSocketServer::Peer::MarkInactive()
+{
+    std::lock_guard<std::mutex> lock(writeMutex);
+    active = false;
+}
+
+RelayWebSocketServer::RelayWebSocketServer(
+    std::string bindAddress, unsigned short port, Authenticate authenticate,
+    RegisterHostOwner registerHost, AuthorizeClient authorizeClient)
+    : bindAddress_(std::move(bindAddress)), port_(port), authenticate_(std::move(authenticate)),
+      registerHost_(std::move(registerHost)), authorizeClient_(std::move(authorizeClient)),
+      acceptor_(ioContext_)
+{
+    if (!authenticate_ || !registerHost_ || !authorizeClient_)
+    {
+        throw std::invalid_argument("Relay authentication callback is required");
+    }
+}
+
+RelayWebSocketServer::~RelayWebSocketServer()
+{
+    Stop();
+}
+
+void RelayWebSocketServer::Start()
+{
+    if (running_.exchange(true))
+    {
+        return;
+    }
+    const auto address = asio::ip::make_address(bindAddress_);
+    const Tcp::endpoint endpoint(address, port_);
+    acceptor_.open(endpoint.protocol());
+    acceptor_.set_option(asio::socket_base::reuse_address(true));
+    acceptor_.bind(endpoint);
+    acceptor_.listen(asio::socket_base::max_listen_connections);
+    acceptThread_ = std::thread([this] { AcceptLoop(); });
+}
+
+void RelayWebSocketServer::Stop()
+{
+    if (!running_.exchange(false))
+    {
+        return;
+    }
+    boost::system::error_code ignored;
+    acceptor_.cancel(ignored);
+    acceptor_.close(ignored);
+    if (acceptThread_.joinable())
+    {
+        acceptThread_.join();
+    }
+    {
+        std::lock_guard<std::mutex> lock(peersMutex_);
+        for (const auto& weakPeer : peers_)
+        {
+            if (const auto peer = weakPeer.lock())
+            {
+                peer->MarkInactive();
+                boost::system::error_code closeError;
+        peer->socket->next_layer().socket().cancel(closeError);
+        peer->socket->next_layer().socket().close(closeError);
+            }
+        }
+        peers_.clear();
+    }
+    std::lock_guard<std::mutex> lock(workerMutex_);
+    for (auto& worker : workers_)
+    {
+        if (worker.thread.joinable())
+        {
+            worker.thread.join();
+        }
+    }
+    workers_.clear();
+}
+
+void RelayWebSocketServer::RevokeViewer(const std::string& hostId, std::int64_t viewerUserId)
+{
+    std::vector<std::shared_ptr<Peer>> revoked;
+    {
+        std::lock_guard<std::mutex> lock(hostsMutex_);
+        const auto found = hosts_.find(hostId);
+        if (found == hosts_.end())
+        {
+            return;
+        }
+        auto& clients = found->second.clients;
+        clients.erase(std::remove_if(clients.begin(), clients.end(), [&](const auto& client) {
+                          const auto peer = client.lock();
+                          if (!peer)
+                          {
+                              return true;
+                          }
+                          if (peer->userId == viewerUserId)
+                          {
+                              revoked.push_back(peer);
+                              return true;
+                          }
+                          return false;
+                      }),
+                      clients.end());
+    }
+    for (const auto& peer : revoked)
+    {
+        peer->MarkInactive();
+        boost::system::error_code ignored;
+        peer->socket->next_layer().socket().cancel(ignored);
+        peer->socket->next_layer().socket().close(ignored);
+    }
+}
+
+void RelayWebSocketServer::AcceptLoop()
+{
+    while (running_)
+    {
+        boost::system::error_code error;
+        Tcp::socket socket(ioContext_);
+        acceptor_.accept(socket, error);
+        if (error)
+        {
+            if (running_)
+            {
+                continue;
+            }
+            return;
+        }
+        std::lock_guard<std::mutex> lock(workerMutex_);
+        for (auto it = workers_.begin(); it != workers_.end();)
+        {
+            if (it->done->load())
+            {
+                if (it->thread.joinable())
+                {
+                    it->thread.join();
+                }
+                it = workers_.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+        if (workers_.size() >= kMaxActiveConnections)
+        {
+            boost::system::error_code ignored;
+            socket.close(ignored);
+            continue;
+        }
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        workers_.push_back(
+            {std::thread([this, socket = std::move(socket), done]() mutable {
+                 HandleConnection(std::move(socket));
+                 done->store(true);
+             }),
+             std::move(done)});
+    }
+}
+
+void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
+{
+    auto webSocket = std::make_shared<WebSocket>(beast::tcp_stream(std::move(socket)));
+    webSocket->next_layer().expires_after(std::chrono::seconds(10));
+    beast::flat_buffer requestBuffer;
+    http::request<http::string_body> request;
+    try
+    {
+        http::read(webSocket->next_layer(), requestBuffer, request);
+        const auto path = PathFromTarget(std::string(request.target()));
+        std::string role;
+        std::string hostId;
+        if (path.rfind("/v1/host/", 0) == 0)
+        {
+            role = "host-auth";
+            hostId = path.substr(9);
+        }
+        else if (path.rfind("/v1/connect/", 0) == 0)
+        {
+            role = "client-auth";
+            hostId = path.substr(12);
+        }
+        else
+        {
+            return;
+        }
+        if (hostId.empty() || hostId.size() > 128)
+        {
+            return;
+        }
+        websocket::stream_base::timeout timeout;
+        timeout.handshake_timeout = std::chrono::seconds(10);
+        timeout.idle_timeout = std::chrono::seconds(10);
+        timeout.keep_alive_pings = true;
+        webSocket->set_option(timeout);
+        webSocket->read_message_max(8 * 1024 * 1024 + 64);
+        webSocket->accept(request);
+        webSocket->next_layer().expires_never();
+
+        std::string frameHostId;
+        std::string loginCode;
+        std::string deviceName;
+        std::string authRole;
+        if (!ReadAuthFrame(*webSocket, frameHostId, loginCode, deviceName, authRole) ||
+            authRole != role || frameHostId != hostId)
+        {
+            webSocket->close(websocket::close_code::policy_error);
+            return;
+        }
+
+        const auto userId = authenticate_(loginCode, deviceName);
+        if (userId <= 0)
+        {
+            webSocket->close(websocket::close_code::policy_error);
+            return;
+        }
+        timeout.idle_timeout = std::chrono::minutes(10);
+        webSocket->set_option(timeout);
+        auto peer = std::make_shared<Peer>();
+        peer->userId = userId;
+        peer->socket = webSocket;
+        {
+            std::lock_guard<std::mutex> lock(peersMutex_);
+            peers_.erase(std::remove_if(peers_.begin(), peers_.end(),
+                                        [](const auto& peer) { return peer.expired(); }),
+                         peers_.end());
+            peers_.push_back(peer);
+        }
+
+        if (role == "host-auth")
+        {
+            if (!registerHost_(userId, hostId) || !RegisterHost(hostId, peer))
+            {
+                SendJson(peer, {{"type", "relay-hello"}, {"ok", false}, {"code", "host_owned"}});
+                webSocket->close(websocket::close_code::policy_error);
+                return;
+            }
+            SendJson(peer, {{"type", "relay-hello"}, {"ok", true}, {"hostId", hostId}});
+            HandleHost(hostId, peer);
+            RemoveHost(hostId, peer);
+        }
+        else
+        {
+            if (!authorizeClient_(userId, hostId))
+            {
+                SendJson(peer, {{"type", "relay-hello"}, {"ok", false}, {"code", "pair_required"}});
+                webSocket->close(websocket::close_code::policy_error);
+                return;
+            }
+            auto host = FindHost(hostId);
+            if (!host)
+            {
+                SendJson(peer, {{"type", "relay-hello"}, {"ok", false}, {"code", "host_offline"}});
+                webSocket->close(websocket::close_code::policy_error);
+                return;
+            }
+            {
+                std::lock_guard<std::mutex> lock(hostsMutex_);
+                auto found = hosts_.find(hostId);
+                if (found == hosts_.end() || found->second.peer.lock() != host)
+                {
+                    webSocket->close(websocket::close_code::policy_error);
+                    return;
+                }
+                auto& clients = found->second.clients;
+                clients.erase(std::remove_if(clients.begin(), clients.end(),
+                                             [](const auto& client) { return client.expired(); }),
+                              clients.end());
+                if (clients.size() >= kMaxClientsPerHost)
+                {
+                    SendJson(peer, {{"type", "relay-hello"}, {"ok", false}, {"code", "host_full"}});
+                    webSocket->close(websocket::close_code::policy_error);
+                    return;
+                }
+                clients.push_back(peer);
+            }
+            SendJson(peer, {{"type", "relay-hello"}, {"ok", true}, {"hostId", hostId}});
+            HandleClient(hostId, peer);
+            RemoveClient(hostId, peer);
+        }
+    }
+    catch (const std::exception&)
+    {
+        try
+        {
+            webSocket->next_layer().socket().shutdown(Tcp::socket::shutdown_both);
+            webSocket->next_layer().socket().close();
+        }
+        catch (...)
+        {
+        }
+    }
+}
+
+void RelayWebSocketServer::HandleHost(const std::string& hostId, const std::shared_ptr<Peer>& peer)
+{
+    try
+    {
+        while (running_)
+        {
+            beast::flat_buffer buffer;
+            peer->socket->read(buffer);
+            const auto data = beast::buffers_to_string(buffer.data());
+            const auto binary = peer->socket->got_binary();
+
+            std::vector<std::shared_ptr<Peer>> clients;
+            {
+                std::lock_guard<std::mutex> lock(hostsMutex_);
+                const auto found = hosts_.find(hostId);
+                if (found == hosts_.end() || found->second.peer.lock() != peer)
+                {
+                    return;
+                }
+                for (auto it = found->second.clients.begin(); it != found->second.clients.end();)
+                {
+                    if (auto client = it->lock())
+                    {
+                        clients.push_back(std::move(client));
+                        ++it;
+                    }
+                    else
+                    {
+                        it = found->second.clients.erase(it);
+                    }
+                }
+            }
+            for (const auto& client : clients)
+            {
+                client->Write(data, binary);
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+        peer->MarkInactive();
+    }
+}
+
+void RelayWebSocketServer::HandleClient(const std::string& hostId, const std::shared_ptr<Peer>& peer)
+{
+    try
+    {
+        while (running_)
+        {
+            beast::flat_buffer buffer;
+            peer->socket->read(buffer);
+            const auto data = beast::buffers_to_string(buffer.data());
+            const auto binary = peer->socket->got_binary();
+            const auto host = FindHost(hostId);
+            if (!host || !host->Write(data, binary))
+            {
+                break;
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+        peer->MarkInactive();
+    }
+}
+
+bool RelayWebSocketServer::RegisterHost(const std::string& hostId, const std::shared_ptr<Peer>& peer)
+{
+    std::lock_guard<std::mutex> lock(hostsMutex_);
+    auto& host = hosts_[hostId];
+    if (host.userId != 0 && host.userId != peer->userId)
+    {
+        return false;
+    }
+    host.userId = peer->userId;
+    host.peer = peer;
+    return true;
+}
+
+std::shared_ptr<RelayWebSocketServer::Peer> RelayWebSocketServer::FindHost(
+    const std::string& hostId)
+{
+    std::lock_guard<std::mutex> lock(hostsMutex_);
+    const auto found = hosts_.find(hostId);
+    if (found == hosts_.end())
+    {
+        return nullptr;
+    }
+    return found->second.peer.lock();
+}
+
+void RelayWebSocketServer::RemoveHost(const std::string& hostId, const std::shared_ptr<Peer>& peer)
+{
+    std::vector<std::shared_ptr<Peer>> clients;
+    {
+        std::lock_guard<std::mutex> lock(hostsMutex_);
+        const auto found = hosts_.find(hostId);
+        if (found != hosts_.end() && found->second.peer.lock() == peer)
+        {
+            for (const auto& weakClient : found->second.clients)
+            {
+                if (const auto client = weakClient.lock())
+                {
+                    clients.push_back(client);
+                }
+            }
+            hosts_.erase(found);
+        }
+    }
+    for (const auto& client : clients)
+    {
+        client->MarkInactive();
+        boost::system::error_code ignored;
+        client->socket->next_layer().socket().cancel(ignored);
+        client->socket->next_layer().socket().close(ignored);
+    }
+}
+
+void RelayWebSocketServer::RemoveClient(const std::string& hostId, const std::shared_ptr<Peer>& peer)
+{
+    std::lock_guard<std::mutex> lock(hostsMutex_);
+    const auto found = hosts_.find(hostId);
+    if (found == hosts_.end())
+    {
+        return;
+    }
+    auto& clients = found->second.clients;
+    clients.erase(std::remove_if(clients.begin(), clients.end(), [&peer](const auto& client) {
+                      return client.expired() || client.lock() == peer;
+                  }),
+                  clients.end());
+}

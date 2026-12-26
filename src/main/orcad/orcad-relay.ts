@@ -29,6 +29,7 @@ export function createOrcadRelay(
       const started = install({
         runtimeRpc: rpc,
         userDataPath: app.getPath('userData'),
+        getRelayDirectorUrl: () => undefined,
         appVersion: app.getVersion(),
         // orcad applies no persisted proxy.
         whenNetworkReady: Promise.resolve(),
