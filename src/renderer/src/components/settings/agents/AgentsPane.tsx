@@ -60,6 +60,7 @@ import type { SettingsHostScope } from '@/runtime/hosts/selection/settings-host-
 import { SettingsGroup } from '../section-layout/SettingsGroup'
 import { useTranslate } from '@/i18n/use-translate'
 import { AgentWorkspaceTrustSetting } from './behavior/AgentWorkspaceTrustSetting'
+import { AgentProviderProfilesSetting } from './AgentProviderProfilesSetting'
 
 type AgentSettingProps = {
   settings: GlobalSettings
@@ -90,6 +91,9 @@ export function AgentsPane({
   const t = useTranslate()
   return (
     <div className="space-y-10">
+      {!isPairedWebClientWindow() ? (
+        <AgentProviderProfilesSetting settings={settings} updateSettings={updateSettings} />
+      ) : null}
       <AgentLaunchSettingsSection
         settings={settings}
         updateSettings={updateSettings}

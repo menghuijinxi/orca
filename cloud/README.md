@@ -112,3 +112,30 @@ Configuration is validated in `apps/relay/src/config.ts`. The default
 
 A director role also requires at least one cell in `ORCA_RELAY_CELLS_JSON`.
 The database defaults to SQLite when no PostgreSQL URL is supplied.
+
+## Self-hosting a relay
+
+`apps/relay` is Orca's own WebSocket relay service; it is not `frpc` and does
+not depend on it. A reverse proxy can expose the relay over HTTPS/WSS while
+desktop and mobile peers make outbound connections, avoiding inbound access to
+the home network. The combined relay role and Dockerfile are available for a
+single-node deployment.
+
+The relay repository contains the relay service, not a complete self-hosted
+Orca account/authentication service. The relay validates JWTs using
+`ORCA_RELAY_AUTH_ISSUER` and `ORCA_RELAY_JWKS_URL`, while clients obtain relay
+tokens from the separate `/v1/desktop/auth/relay-token` endpoint. That endpoint
+currently defaults to Orca's configured cloud-auth API; `ORCA_RELAY_URL` only
+changes the relay director origin. Therefore, pointing a client at a new relay
+is not sufficient by itself: deployment also needs a compatible token issuer
+and token endpoint, and the relay must trust that issuer. Desktop builds can
+override the relay-token URL with `ORCA_CLOUD_RELAY_TOKEN_URL`, but that setting
+does not create the service. This repository does not provide the compatible
+auth service or a turnkey end-to-end self-hosted deployment.
+
+For production, use PostgreSQL (`DATABASE_URL`) and terminate TLS at the
+reverse proxy. Keep WebSocket upgrade support enabled and do not buffer or
+limit the relay path. File RPCs are already paged through `files.readChunk`
+and `files.readTerminalArtifactChunk`; they do not need to fit in an Artifact
+JSON response, but relayed file bytes still count toward the server's network
+traffic.

@@ -223,3 +223,77 @@ it('lets a person, but no agent or plugin, change which server receives the Gite
   })
   expect(store.getSettings().giteaApiBaseUrl).toBeNull()
 })
+
+it('keeps agent provider credentials local to the desktop settings UI', async () => {
+  const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
+  store.updateSettings({
+    agentProviderProfiles: [
+      {
+        id: 'provider-1',
+        name: 'Private provider',
+        agent: 'codex',
+        env: { OPENAI_BASE_URL: 'https://provider.example/v1', OPENAI_API_KEY: 'secret-key' }
+      }
+    ],
+    activeAgentProviderIds: { codex: 'provider-1' },
+    agentDefaultEnv: {
+      codex: {
+        OPENAI_BASE_URL: 'https://provider.example/v1',
+        OPENAI_API_KEY: 'secret-key',
+        CODEX_HOME: 'custom-home'
+      }
+    }
+  })
+  const runtime = new OrcaRuntimeService(store)
+  const dispatch = (options: RpcDispatchStreamingOptions, method: string, params: unknown) =>
+    new RpcDispatcher({ runtime, methods: CLIENT_UI_METHODS }).dispatch(
+      { id: 'settings', authToken: 'test', method, params },
+      options
+    )
+
+  await expect(
+    dispatch({ caller: { kind: 'desktop' }, clientKind: 'desktop' }, 'settings.get', null)
+  ).resolves.toMatchObject({
+    ok: true,
+    result: {
+      settings: {
+        agentProviderProfiles: [{ id: 'provider-1', env: { OPENAI_API_KEY: 'secret-key' } }]
+      }
+    }
+  })
+
+  await expect(
+    dispatch(
+      { callerScope: paired, pairedDeviceId: 'phone-1', clientKind: 'mobile' },
+      'settings.get',
+      null
+    )
+  ).resolves.toMatchObject({
+    ok: true,
+    result: {
+      settings: {
+        agentProviderProfiles: [{ id: 'provider-1', env: {} }],
+        activeAgentProviderIds: {},
+        agentDefaultEnv: { codex: { CODEX_HOME: 'custom-home' } }
+      }
+    }
+  })
+
+  await expect(
+    dispatch(
+      { callerScope: paired, pairedDeviceId: 'phone-1', clientKind: 'mobile' },
+      'settings.update',
+      {
+        agentProviderProfiles: [
+          {
+            id: 'injected',
+            name: 'Injected',
+            agent: 'codex',
+            env: { OPENAI_API_KEY: 'new-secret' }
+          }
+        ]
+      }
+    )
+  ).resolves.toMatchObject({ ok: false, error: { code: 'invalid_argument' } })
+  expect(store.getSettings().agentProviderProfiles?.[0]?.env.OPENAI_API_KEY).toBe('secret-key')
+})

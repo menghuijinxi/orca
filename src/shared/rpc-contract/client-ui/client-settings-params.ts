@@ -18,6 +18,10 @@ import { AGENT_CHAT_PERMISSION_MODES } from '../../agent-launch/permissions/agen
 import { PR_AUTO_REFRESH_CADENCES } from '../../source-control/hosted-review/review-refresh-policy'
 import { HOST_OWNED_SETTING_UPDATE_SHAPE } from '../../settings/host-owned-settings'
 import { HostChatNamingUpdateSchema } from '../../settings/host-chat-naming-settings'
+import {
+  normalizeActiveAgentProviderIds,
+  normalizeAgentProviderProfiles
+} from '../../agent-launch/providers/agent-provider-profiles'
 
 export const TaskProviderParam = lazyZodSchema(() =>
   z.custom<TaskProvider>(isTaskProvider, {
@@ -139,6 +143,14 @@ export const SettingsUpdate = lazyZodSchema(() =>
       agentDefaultEnv: z
         .unknown()
         .transform((value) => normalizeTuiAgentEnvRecord(value))
+        .optional(),
+      agentProviderProfiles: z
+        .unknown()
+        .transform((value) => normalizeAgentProviderProfiles(value))
+        .optional(),
+      activeAgentProviderIds: z
+        .unknown()
+        .transform((value) => normalizeActiveAgentProviderIds(value))
         .optional(),
       defaultTaskSource: TaskProviderParam.optional(),
       visibleTaskProviders: z.array(TaskProviderParam).optional(),

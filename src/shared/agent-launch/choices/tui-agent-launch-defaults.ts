@@ -23,6 +23,13 @@ import {
 } from '../startup/tui-agent-startup-shell'
 import type { TuiAgent } from '../catalog/tui-agent'
 import { resolveLocalWindowsAgentStartupShell } from '../../shell/launch/windows-terminal-shell'
+import {
+  activeAgentProviderEnv,
+  normalizeActiveAgentProviderIds,
+  normalizeAgentProviderProfiles
+} from '../providers/agent-provider-profiles'
+
+export { projectAgentProviderSettings } from '../providers/agent-provider-profiles'
 
 const UNSUPPORTED_TUI_AGENT_ARGS: Partial<Record<TuiAgent, readonly string[]>> = {
   opencode: ['--dangerously-skip-permissions'],
@@ -35,6 +42,8 @@ export type AgentLaunchProfileSettings = Partial<
     GlobalSettings,
     | 'agentDefaultArgs'
     | 'agentDefaultEnv'
+    | 'agentProviderProfiles'
+    | 'activeAgentProviderIds'
     | 'agentLaunchChoices'
     | 'agentPermissionDefault'
     | 'agentPermissionOverrides'
@@ -159,6 +168,12 @@ export function sanitizeAgentLaunchProfileUpdates(
     target.agentDefaultEnv = normalizeTuiAgentEnvRecord(updates.agentDefaultEnv)
     target.agentYoloDefaultsMigrated = true
   }
+  if ('agentProviderProfiles' in updates) {
+    target.agentProviderProfiles = normalizeAgentProviderProfiles(updates.agentProviderProfiles)
+  }
+  if ('activeAgentProviderIds' in updates) {
+    target.activeAgentProviderIds = normalizeActiveAgentProviderIds(updates.activeAgentProviderIds)
+  }
   if ('agentLaunchChoices' in updates) {
     target.agentLaunchChoices = normalizeAgentLaunchChoices(updates.agentLaunchChoices)
   }
@@ -247,17 +262,24 @@ export function resolveTuiAgentLaunchEnv(
             typeof entry[1] === 'string' && (visitBaseEntry?.(entry[0], entry[1]) ?? true)
         )
       : undefined
+  const provider = activeAgentProviderEnv(
+    agent,
+    settings?.agentProviderProfiles,
+    settings?.activeAgentProviderIds
+  )
+  const effectiveOwn = { ...Object.fromEntries(own ?? []), ...provider }
+  const ownEntries = Object.entries(effectiveOwn)
   if (!hasTypedAgentPermission(settings) || !isTuiAgent(agent)) {
-    const entries = own ?? Object.entries(getTuiAgentDefaultEnv(agent))
-    if (!own) {
+    const entries = ownEntries.length ? ownEntries : Object.entries(getTuiAgentDefaultEnv(agent))
+    if (!ownEntries.length) {
       entries.forEach(([name, value]) => visitBaseEntry?.(name, value))
     }
     return Object.fromEntries(entries)
   }
   const added = Object.entries(
     agentPermissionEnv(agent, resolveAgentPermission(agent, settings).choice)
-  ).filter(([name]) => !own?.some(([key]) => permissionEnvNameMatches(key, name, platform)))
-  return Object.fromEntries(added.length ? [...added, ...(own ?? [])] : (own ?? []))
+  ).filter(([name]) => !ownEntries.some(([key]) => permissionEnvNameMatches(key, name, platform)))
+  return Object.fromEntries(added.length ? [...added, ...ownEntries] : ownEntries)
 }
 
 /** Publish composed args/env for older clients that infer permission from text; explicit keys prevent fallback to their built-in defaults. */
@@ -278,6 +300,7 @@ export function composeAgentLaunchProfile(
   ])
   const envAgents = new Set([
     ...Object.keys(settings.agentDefaultEnv ?? {}),
+    ...Object.keys(settings.activeAgentProviderIds ?? {}),
     ...PERMISSION_CHOICE_AGENTS.filter(
       (agent) => Object.keys(agentPermissionEnv(agent, 'full-access')).length > 0
     )

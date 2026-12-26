@@ -18,8 +18,12 @@ import { keepSessionPicksOnBot } from '../../../../bots/chats/bot-session-option
 import { assertTeamAllowsBots, botsBlockedByTeam } from '../../../../bots/access/bot-team-policy'
 import { withoutSendCheckedEffortPicks } from '../../../../native-chat/agent-session-wire/options/send-checked-effort-picks'
 import { isHostOwnPhone } from '../../callers/host-own-phone'
-import { omitChatNamingForNonDesktopCaller } from '../../../client/settings/runtime-client-settings-shape'
 import { isAgentRpcCaller } from '../../callers/rpc-caller-identity'
+import {
+  assertLocalDesktopProviderSettingsWrite,
+  isPairedDesktopPerson,
+  projectClientSettingsForCaller
+} from './client-agent-provider-settings'
 import {
   NativeChatSessionOptionsMutation,
   PRBotAuthorOverrideUpdate,
@@ -55,17 +59,6 @@ function uiForCaller(
     ? { ...ui, hideWorkspacesFromOtherDevices: state.hideWorkspacesFromOtherDevices === true }
     : ui
 }
-
-const isPairedDesktopPerson = (ctx: RpcContext): boolean =>
-  ctx.callerScope?.kind === 'runtime-paired' &&
-  !ctx.callerScope.browser &&
-  ctx.caller?.kind === 'paired-device' &&
-  isPersonCaller(ctx)
-
-const projectSettingsForCaller = <T extends { chatNaming?: unknown }>(
-  settings: T,
-  ctx: RpcContext
-): T => (isPairedDesktopPerson(ctx) ? settings : omitChatNamingForNonDesktopCaller(settings))
 
 export const CLIENT_UI_METHODS = [
   defineMethod({
@@ -128,7 +121,7 @@ export const CLIENT_UI_METHODS = [
     share: 'not-shared',
     params: null,
     handler: (_params, context) => ({
-      settings: projectSettingsForCaller(context.runtime.getClientSettings(), context),
+      settings: projectClientSettingsForCaller(context.runtime.getClientSettings(), context),
       ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
     })
   }),
@@ -147,6 +140,7 @@ export const CLIENT_UI_METHODS = [
       ) {
         throw new InvalidArgumentError('Change this setting from the Orca desktop app.')
       }
+      assertLocalDesktopProviderSettingsWrite(context, params)
       if (
         (params.automaticAccountSwitching !== undefined ||
           params.experimentalAccountSwitching !== undefined ||
@@ -167,7 +161,10 @@ export const CLIENT_UI_METHODS = [
         assertTeamAllowsBots()
       }
       return {
-        settings: projectSettingsForCaller(await runtime.clientSettings.update(params), context),
+        settings: projectClientSettingsForCaller(
+          await runtime.clientSettings.update(params),
+          context
+        ),
         ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
       }
     }
@@ -210,7 +207,7 @@ export const CLIENT_UI_METHODS = [
     share: 'not-shared',
     params: PRBotAuthorOverrideUpdate,
     handler: (params, context) => ({
-      settings: projectSettingsForCaller(
+      settings: projectClientSettingsForCaller(
         context.runtime.clientSettings.updatePRBotAuthorOverride(params),
         context
       )
