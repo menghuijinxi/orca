@@ -97,11 +97,17 @@
 
 ## 6. 当前实现差距
 
-当前 `cloud/apps/self-hosted-relay` 仅是账号、配对和原始 WebSocket 帧中继原型，不能视为满足本文档。它还缺少：
+当前 `cloud/apps/self-hosted-relay` 已收紧为账号、配对和 SDP/ICE 信令原型，不能视为满足本文档。它还缺少：
 
 - Orca 现有 Relay 控制协议和 E2EE 的兼容接入；
+- PC 和手机端的新账号登录、配对及会话级信令接入；
+- 桌面与手机进程内可用的 ICE/DTLS/SCTP DataChannel 实现；
 - 真正的 NAT 穿透/点对点数据面；
 - 大文件分块、续传和校验；
 - 图片、网页和浏览器完整预览通道；
 - 会话 HTTP 服务的动态端口穿透；
 - 直连/中转状态展示和流量统计。
+
+本机服务端冒烟测试已覆盖账号注册/登录、一次性配对、双 viewer 的会话隔离、撤销配对断连以及二进制数据帧被拒绝；它没有建立真实 ICE 连接，也没有验证任何 Orca 远程会话数据流。
+
+直连实现选型与禁止服务器数据回退策略见 `cloud/apps/self-hosted-relay/direct-transport.md`。

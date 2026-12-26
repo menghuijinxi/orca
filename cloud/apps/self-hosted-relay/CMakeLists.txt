@@ -39,5 +39,5 @@ if(MSVC)
 endif()
 
 install(TARGETS orca-self-hosted-relay RUNTIME DESTINATION .)
-install(FILES README.md DESTINATION .)
+install(FILES README.md direct-transport.md DESTINATION .)
 install(FILES deploy/nginx-relay-websocket-location.conf DESTINATION deploy)

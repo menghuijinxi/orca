@@ -39,11 +39,13 @@ private:
     struct Peer
     {
         std::int64_t userId = 0;
+        std::string deviceName;
+        std::string sessionId;
         std::shared_ptr<boost::beast::websocket::stream<boost::beast::tcp_stream>> socket;
         std::mutex writeMutex;
         bool active = true;
 
-        bool Write(const std::string& data, bool binary);
+        bool WriteSignal(const std::string& data);
         void MarkInactive();
     };
 
@@ -56,10 +58,13 @@ private:
 
     void AcceptLoop();
     void HandleConnection(boost::asio::ip::tcp::socket socket);
-    void HandleHost(const std::string& hostId, const std::shared_ptr<Peer>& peer);
-    void HandleClient(const std::string& hostId, const std::shared_ptr<Peer>& peer);
+    void HandleHostSignal(const std::string& hostId, const std::shared_ptr<Peer>& peer);
+    void HandleClientSignal(const std::string& hostId, const std::shared_ptr<Peer>& peer);
+    bool ReadAndValidateSignal(const std::shared_ptr<Peer>& peer, std::string& signal);
+    void SendDirectOnlyError(const std::shared_ptr<Peer>& peer, const char* code);
     bool RegisterHost(const std::string& hostId, const std::shared_ptr<Peer>& peer);
     std::shared_ptr<Peer> FindHost(const std::string& hostId);
+    std::shared_ptr<Peer> FindClient(const std::string& hostId, const std::string& sessionId);
     void RemoveHost(const std::string& hostId, const std::shared_ptr<Peer>& peer);
     void RemoveClient(const std::string& hostId, const std::shared_ptr<Peer>& peer);
 
