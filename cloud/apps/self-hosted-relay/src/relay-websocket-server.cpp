@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <ctime>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -10,6 +11,7 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <nlohmann/json.hpp>
+#include <CredentialSecurity.h>
 
 namespace
 {
@@ -33,7 +35,7 @@ std::string PathFromTarget(const std::string& target)
 
 bool ReadAuthFrame(WebSocket& socket, std::string& hostId,
                    std::string& loginCode, std::string& deviceName, std::string& role,
-                   std::string& sessionId)
+                   std::string& sessionId, std::string& guestToken, std::string& publicKey)
 {
     beast::flat_buffer buffer;
     socket.read(buffer);
@@ -45,11 +47,34 @@ bool ReadAuthFrame(WebSocket& socket, std::string& hostId,
     const auto body = Json::parse(frame);
     role = body.at("type").get<std::string>();
     hostId = body.at("hostId").get<std::string>();
-    loginCode = body.at("loginCode").get<std::string>();
     deviceName = body.at("deviceName").get<std::string>();
     sessionId = body.value("sessionId", std::string());
-    return !deviceName.empty() && deviceName.size() <= 256 &&
-           ((role == "host-auth" && body.size() == 4) ||
+    if (role == "host-auth" && body.contains("publicKeyB64"))
+    {
+        publicKey = body.at("publicKeyB64").get<std::string>();
+        auto digest = auth::CredentialSecurity::Sha256HexUpper(publicKey);
+        std::transform(digest.begin(), digest.end(), digest.begin(), [](unsigned char value) {
+            return value >= 'A' && value <= 'F' ? value + 32 : value;
+        });
+        if (publicKey.size() != 44 || hostId != "orca-" + digest)
+        {
+            return false;
+        }
+    }
+    if (role == "client-auth" && body.contains("pairingToken"))
+    {
+        guestToken = body.at("pairingToken").get<std::string>();
+        if (guestToken.size() != 64 || body.contains("loginCode"))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        loginCode = body.at("loginCode").get<std::string>();
+    }
+    return !deviceName.empty() && deviceName.size() <= 256 && deviceName.find('\0') == std::string::npos &&
+           ((role == "host-auth" && body.size() == (publicKey.empty() ? 4 : 5)) ||
             (role == "client-auth" && body.size() == 5));
 }
 
@@ -147,12 +172,13 @@ void RelayWebSocketServer::Peer::MarkInactive()
 
 RelayWebSocketServer::RelayWebSocketServer(
     std::string bindAddress, unsigned short port, Authenticate authenticate,
-    RegisterHostOwner registerHost, AuthorizeClient authorizeClient)
+    RegisterHostOwner registerHost, AuthorizeClient authorizeClient, AuthorizeGuest authorizeGuest, Audit audit)
     : bindAddress_(std::move(bindAddress)), port_(port), authenticate_(std::move(authenticate)),
       registerHost_(std::move(registerHost)), authorizeClient_(std::move(authorizeClient)),
+      authorizeGuest_(std::move(authorizeGuest)), audit_(std::move(audit)),
       acceptor_(ioContext_)
 {
-    if (!authenticate_ || !registerHost_ || !authorizeClient_)
+    if (!authenticate_ || !registerHost_ || !authorizeClient_ || !authorizeGuest_)
     {
         throw std::invalid_argument("Relay authentication callback is required");
     }
@@ -216,7 +242,24 @@ void RelayWebSocketServer::Stop()
     workers_.clear();
 }
 
-void RelayWebSocketServer::RevokeViewer(const std::string& hostId, std::int64_t viewerUserId)
+std::vector<RelayWebSocketServer::OnlineHost>
+RelayWebSocketServer::GetOnlineHosts(std::int64_t owner) const
+{
+    std::lock_guard<std::mutex> lock(hostsMutex_);
+    std::vector<OnlineHost> result;
+    for (const auto& [hostId, host] : hosts_)
+    {
+        const auto peer = host.peer.lock();
+        if (peer && peer->active && !peer->publicKeyB64.empty() && (owner == 0 || host.userId == owner))
+        {
+            result.push_back({hostId, peer->deviceName, peer->publicKeyB64});
+        }
+    }
+    return result;
+}
+
+void RelayWebSocketServer::RevokeViewer(const std::string& hostId, std::int64_t viewerUserId,
+                                        const std::string& guestProof)
 {
     std::vector<std::shared_ptr<Peer>> revoked;
     std::shared_ptr<Peer> host;
@@ -235,7 +278,8 @@ void RelayWebSocketServer::RevokeViewer(const std::string& hostId, std::int64_t 
                           {
                               return true;
                           }
-                          if (peer->userId == viewerUserId)
+                          if (peer->userId == viewerUserId &&
+                              (viewerUserId > 0 || peer->grant == "guest:" + guestProof))
                           {
                               revoked.push_back(peer);
                               return true;
@@ -349,7 +393,10 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
         std::string deviceName;
         std::string authRole;
         std::string sessionId;
-        if (!ReadAuthFrame(*webSocket, frameHostId, loginCode, deviceName, authRole, sessionId) ||
+        std::string guestToken;
+        std::string publicKey;
+        if (!ReadAuthFrame(*webSocket, frameHostId, loginCode, deviceName, authRole, sessionId,
+                           guestToken, publicKey) ||
             authRole != role || frameHostId != hostId)
         {
             webSocket->close(websocket::close_code::policy_error);
@@ -362,8 +409,8 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
             return;
         }
 
-        const auto userId = authenticate_(loginCode, deviceName);
-        if (userId <= 0)
+        const auto userId = guestToken.empty() ? authenticate_(loginCode, deviceName) : 0;
+        if (userId <= 0 && guestToken.empty())
         {
             webSocket->close(websocket::close_code::policy_error);
             return;
@@ -373,7 +420,11 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
         auto peer = std::make_shared<Peer>();
         peer->userId = userId;
         peer->deviceName = deviceName;
+        peer->role = role == "host-auth" ? "host" : "viewer";
+        peer->hostId = hostId;
         peer->sessionId = sessionId;
+        peer->publicKeyB64 = publicKey;
+        peer->connectedAt = static_cast<std::int64_t>(std::time(nullptr));
         peer->socket = webSocket;
         {
             std::lock_guard<std::mutex> lock(peersMutex_);
@@ -385,7 +436,7 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
 
         if (role == "host-auth")
         {
-            if (!registerHost_(userId, hostId) || !RegisterHost(hostId, peer))
+            if (!registerHost_(userId, hostId, deviceName) || !RegisterHost(hostId, peer))
             {
                 SendJson(peer, {{"type", "relay-hello"}, {"ok", false}, {"code", "host_owned"}});
                 webSocket->close(websocket::close_code::policy_error);
@@ -396,12 +447,29 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
                             {"hostId", hostId},
                             {"transport", "direct-only"},
                             {"serverDataRelay", false}});
+            if (audit_)
+            {
+                audit_(userId, "host_signal_connected", deviceName + " " + hostId);
+            }
             HandleHostSignal(hostId, peer);
             RemoveHost(hostId, peer);
         }
         else
         {
-            if (!authorizeClient_(userId, hostId))
+            const auto permitted = [&] {
+                if (guestToken.empty())
+                {
+                    return authorizeClient_(userId, hostId);
+                }
+                const auto proof = authorizeGuest_(hostId, guestToken, deviceName);
+                if (proof.empty())
+                {
+                    return false;
+                }
+                peer->grant = "guest:" + proof;
+                return true;
+            };
+            if (!permitted())
             {
                 SendJson(peer, {{"type", "relay-hello"}, {"ok", false}, {"code", "pair_required"}});
                 webSocket->close(websocket::close_code::policy_error);
@@ -417,11 +485,14 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
             {
                 std::lock_guard<std::mutex> lock(hostsMutex_);
                 auto found = hosts_.find(hostId);
-                if (found == hosts_.end() || found->second.peer.lock() != host ||
-                    !authorizeClient_(userId, hostId))
+                if (found == hosts_.end() || found->second.peer.lock() != host || !permitted())
                 {
                     webSocket->close(websocket::close_code::policy_error);
                     return;
+                }
+                if (userId == host->userId)
+                {
+                    peer->grant = "owner:" + std::to_string(userId);
                 }
                 auto& clients = found->second.clients;
                 clients.erase(std::remove_if(clients.begin(), clients.end(),
@@ -451,6 +522,10 @@ void RelayWebSocketServer::HandleConnection(Tcp::socket socket)
                             {"sessionId", sessionId},
                             {"transport", "direct-only"},
                             {"serverDataRelay", false}});
+            if (audit_)
+            {
+                audit_(userId, "viewer_signal_connected", deviceName + " " + hostId);
+            }
             HandleClientSignal(hostId, peer);
             RemoveClient(hostId, peer);
         }
@@ -558,6 +633,25 @@ void RelayWebSocketServer::HandleHostSignal(const std::string& hostId,
             if (client)
             {
                 const auto type = body.at("type").get<std::string>();
+                if (type == "direct-ready")
+                {
+                    client->peerSecureReady.store(true);
+                    if (client->secureReady.load() && !client->readyLogged.exchange(true) && audit_)
+                    {
+                        audit_(client->userId, "p2p_connected",
+                               client->deviceName + " " + hostId + " " + client->sessionId);
+                    }
+                }
+                else if (type == "direct-close")
+                {
+                    client->secureReady.store(false);
+                    client->peerSecureReady.store(false);
+                    if (client->readyLogged.exchange(false) && audit_)
+                    {
+                        audit_(client->userId, "p2p_disconnected",
+                               client->deviceName + " " + hostId + " " + client->sessionId);
+                    }
+                }
                 if (!client->fromHost.Allow(type, signal.size()))
                 {
                     SendDirectOnlyError(peer, "negotiation_limit");
@@ -602,6 +696,25 @@ void RelayWebSocketServer::HandleClientSignal(const std::string& hostId,
             {
                 return;
             }
+            if (type == "direct-ready")
+            {
+                peer->secureReady.store(true);
+                if (peer->peerSecureReady.load() && !peer->readyLogged.exchange(true) && audit_)
+                {
+                    audit_(peer->userId, "p2p_connected",
+                           peer->deviceName + " " + hostId + " " + peer->sessionId);
+                }
+            }
+            else if (type == "direct-close")
+            {
+                peer->secureReady.store(false);
+                peer->peerSecureReady.store(false);
+                if (peer->readyLogged.exchange(false) && audit_)
+                {
+                    audit_(peer->userId, "p2p_disconnected",
+                           peer->deviceName + " " + hostId + " " + peer->sessionId);
+                }
+            }
             if (!peer->fromViewer.Allow(type, signal.size()))
             {
                 SendDirectOnlyError(peer, "negotiation_limit");
@@ -614,6 +727,7 @@ void RelayWebSocketServer::HandleClientSignal(const std::string& hostId,
             }
             SendJson(host, {{"type", "signal"},
                             {"fromDevice", peer->deviceName},
+                            {"grant", peer->grant},
                             {"message", body}});
         }
     }
@@ -670,11 +784,13 @@ std::shared_ptr<RelayWebSocketServer::Peer> RelayWebSocketServer::FindClient(
 void RelayWebSocketServer::RemoveHost(const std::string& hostId, const std::shared_ptr<Peer>& peer)
 {
     std::vector<std::shared_ptr<Peer>> clients;
+    bool removed = false;
     {
         std::lock_guard<std::mutex> lock(hostsMutex_);
         const auto found = hosts_.find(hostId);
         if (found != hosts_.end() && found->second.peer.lock() == peer)
         {
+            removed = true;
             for (const auto& weakClient : found->second.clients)
             {
                 if (const auto client = weakClient.lock())
@@ -685,8 +801,24 @@ void RelayWebSocketServer::RemoveHost(const std::string& hostId, const std::shar
             hosts_.erase(found);
         }
     }
+    if (audit_ && removed)
+    {
+        audit_(peer->userId, "host_signal_disconnected", peer->deviceName + " " + hostId);
+    }
     for (const auto& client : clients)
     {
+        if (audit_)
+        {
+            audit_(client->userId, "viewer_signal_disconnected",
+                   client->deviceName + " " + hostId + " " + client->sessionId);
+            if (client->readyLogged.exchange(false))
+            {
+                audit_(client->userId, "p2p_disconnected",
+                       client->deviceName + " " + hostId + " " + client->sessionId);
+            }
+        }
+        client->secureReady.store(false);
+        client->peerSecureReady.store(false);
         client->MarkInactive();
         boost::system::error_code ignored;
         client->socket->next_layer().socket().cancel(ignored);
@@ -697,6 +829,7 @@ void RelayWebSocketServer::RemoveHost(const std::string& hostId, const std::shar
 void RelayWebSocketServer::RemoveClient(const std::string& hostId, const std::shared_ptr<Peer>& peer)
 {
     std::shared_ptr<Peer> host;
+    bool removed = false;
     {
         std::lock_guard<std::mutex> lock(hostsMutex_);
         const auto found = hosts_.find(hostId);
@@ -709,15 +842,84 @@ void RelayWebSocketServer::RemoveClient(const std::string& hostId, const std::sh
                           if (client.lock() == peer)
                           {
                               host = found->second.peer.lock();
+                              removed = true;
                               return true;
                           }
                           return client.expired();
                       }),
                       clients.end());
     }
+    if (removed && audit_)
+    {
+        audit_(peer->userId, "viewer_signal_disconnected",
+               peer->deviceName + " " + hostId + " " + peer->sessionId);
+        if (peer->readyLogged.exchange(false))
+        {
+            audit_(peer->userId, "p2p_disconnected",
+                   peer->deviceName + " " + hostId + " " + peer->sessionId);
+        }
+    }
     if (host)
     {
         SendJson(host, {{"type", "signal"},
                         {"message", {{"type", "direct-close"}, {"sessionId", peer->sessionId}}}});
     }
+}
+
+void RelayWebSocketServer::DisconnectUser(std::int64_t userId)
+{
+    std::vector<std::shared_ptr<Peer>> disconnected;
+    {
+        std::lock_guard<std::mutex> lock(peersMutex_);
+        for (const auto& weakPeer : peers_)
+        {
+            if (const auto peer = weakPeer.lock(); peer && peer->userId == userId)
+            {
+                disconnected.push_back(peer);
+            }
+        }
+    }
+    for (const auto& peer : disconnected)
+    {
+        peer->MarkInactive();
+        boost::system::error_code ignored;
+        peer->socket->next_layer().socket().shutdown(Tcp::socket::shutdown_both, ignored);
+        peer->socket->next_layer().socket().close(ignored);
+    }
+}
+
+std::vector<RelayWebSocketServer::ConnectionSnapshot>
+RelayWebSocketServer::GetConnectionSnapshots() const
+{
+    std::lock_guard<std::mutex> lock(hostsMutex_);
+    std::vector<ConnectionSnapshot> connections;
+    for (const auto& [hostId, host] : hosts_)
+    {
+        const auto hostPeer = host.peer.lock();
+        if (hostPeer && hostPeer->active.load())
+        {
+            connections.push_back({hostPeer->userId, 0, hostPeer->deviceName, {}, "host", hostId,
+                                   {}, hostPeer->connectedAt, false, false});
+        }
+        for (const auto& weakClient : host.clients)
+        {
+            const auto client = weakClient.lock();
+            if (!client || !client->active.load())
+            {
+                continue;
+            }
+            connections.push_back(
+                {client->userId,
+                 host.userId,
+                 client->deviceName,
+                 hostPeer ? hostPeer->deviceName : std::string(),
+                 "viewer",
+                 hostId,
+                 client->sessionId,
+                 client->connectedAt,
+                 client->secureReady.load(),
+                 client->peerSecureReady.load()});
+        }
+    }
+    return connections;
 }

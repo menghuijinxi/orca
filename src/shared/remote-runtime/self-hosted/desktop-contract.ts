@@ -1,5 +1,5 @@
 export type DirectAccountRequest =
-  | { action: 'status' | 'logout' | 'create' }
+  | { action: 'status' | 'logout' | 'create' | 'devices' }
   | {
       action: 'login' | 'register'
       server: string
@@ -9,7 +9,8 @@ export type DirectAccountRequest =
       phone: string
     }
   | { action: 'redeem'; code: string }
-  | { action: 'revoke'; viewerUserId: number }
+  | { action: 'revoke'; proof: string }
+  | { action: 'connect'; hostId: string }
 
 export type DirectAccountStatus = {
   server: string
@@ -21,4 +22,7 @@ export type DirectAccountStatus = {
   received: number
   error: string
   code?: string
+  inviteUrl?: string
+  hosts?: { hostId: string; deviceName: string; publicKeyB64: string }[]
+  guests?: { proof: string; deviceName: string }[]
 }

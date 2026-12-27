@@ -1,12 +1,12 @@
 import {
   loginDirectAccount,
-  requestAccount,
   serverOrigin
 } from '../../../../src/shared/remote-runtime/self-hosted/account-api'
 import {
   readPairingKeychainItem,
   writePairingKeychainItem
 } from '../../host-credentials/pairing-keychain'
+import type { GuestAccess } from '../../../../src/shared/remote-runtime/self-hosted/direct-access'
 
 const ACCOUNT_KEY = 'orca.self-hosted-relay.account.v1'
 
@@ -17,10 +17,12 @@ export type SelfHostedRelayAccount = {
   deviceName: string
   userId?: number
 }
+const GUESTS_KEY = 'orca.self-hosted-relay.guests.v1'
 
 type AccountLoadState = 'pending' | 'ready' | 'failed' | 'signed-out'
 
 let account: SelfHostedRelayAccount | null = null
+let guests: GuestAccess[] = []
 let loadState: AccountLoadState = 'pending'
 let loadPromise: Promise<void> | null = null
 const watchers = new Set<() => void>()
@@ -36,8 +38,14 @@ export function preloadSelfHostedRelayAccount(): Promise<void> {
   if (loadPromise) {
     return loadPromise
   }
-  loadPromise = readPairingKeychainItem(ACCOUNT_KEY)
-    .then((raw) => {
+  loadPromise = Promise.all([
+    readPairingKeychainItem(ACCOUNT_KEY),
+    readPairingKeychainItem(GUESTS_KEY)
+  ])
+    .then(([raw, rawGuests]) => {
+      if (rawGuests) {
+        guests = JSON.parse(rawGuests) as GuestAccess[]
+      }
       account = raw ? parseAccount(raw) : null
       loadState = !raw || raw === 'signed-out' ? 'signed-out' : account ? 'ready' : 'failed'
     })
@@ -51,8 +59,9 @@ export function preloadSelfHostedRelayAccount(): Promise<void> {
 export function readSelfHostedRelayAccount(): {
   state: AccountLoadState
   account: SelfHostedRelayAccount | null
+  guests: GuestAccess[]
 } {
-  return { state: loadState, account }
+  return { state: loadState, account, guests }
 }
 
 export async function preventCloudPairingRecovery(): Promise<boolean> {
@@ -84,21 +93,18 @@ export async function clearSelfHostedRelayAccount(): Promise<void> {
   watchers.forEach((listener) => listener())
 }
 
-export async function redeemSelfHostedRelayPairingCode(pairingCode: string): Promise<string> {
+export async function saveGuestAccess(access: GuestAccess): Promise<void> {
   await preloadSelfHostedRelayAccount()
-  if (!account) {
-    throw new Error('请先登录自建穿透账号')
-  }
-  const result = await requestAccount(account.httpUrl, 'relay/pairing/redeem', {
-    loginCode: account.loginCode,
-    deviceName: account.deviceName,
-    pairingCode: pairingCode.trim()
-  })
-  if (typeof result.hostId !== 'string') {
-    throw new Error('服务端未返回主机标识')
-  }
+  guests = [...guests.filter((entry) => entry.hostId !== access.hostId), access]
+  await writePairingKeychainItem(GUESTS_KEY, JSON.stringify(guests))
   watchers.forEach((listener) => listener())
-  return result.hostId
+}
+
+export async function removeGuestAccess(hostId: string): Promise<void> {
+  await preloadSelfHostedRelayAccount()
+  guests = guests.filter((entry) => entry.hostId !== hostId)
+  await writePairingKeychainItem(GUESTS_KEY, JSON.stringify(guests))
+  watchers.forEach((listener) => listener())
 }
 
 function parseAccount(raw: string): SelfHostedRelayAccount | null {

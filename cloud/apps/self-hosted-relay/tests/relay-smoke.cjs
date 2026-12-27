@@ -48,6 +48,34 @@ function waitForMessage(socket) {
   })
 }
 
+function waitForPeerSignal(socket, type, sessionId) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.removeEventListener('message', onMessage)
+      reject(new Error(`Peer signal ${type} timed out`))
+    }, 5000)
+    const onMessage = (event) => {
+      let payload
+      try {
+        payload = JSON.parse(event.data.toString())
+      } catch {
+        return
+      }
+      if (
+        payload.type !== 'signal' ||
+        payload.message?.type !== type ||
+        payload.message?.sessionId !== sessionId
+      ) {
+        return
+      }
+      clearTimeout(timer)
+      socket.removeEventListener('message', onMessage)
+      resolve(payload)
+    }
+    socket.addEventListener('message', onMessage)
+  })
+}
+
 function waitForClose(socket) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('WebSocket close timed out')), 5000)
@@ -165,7 +193,7 @@ function listenForPeerSignal(socket, peer, sessionId, role) {
   }
 }
 
-async function verifyDirectDataChannel(hostSocket, clientSocket, sessionId) {
+async function verifyDirectDataChannel(hostSocket, clientSocket, sessionId, onReady) {
   const hostPeer = new RTCPeerConnection({ iceServers: [], iceTransportPolicy: 'all' })
   const clientPeer = new RTCPeerConnection({ iceServers: [], iceTransportPolicy: 'all' })
   const hostSignal = listenForPeerSignal(hostSocket, hostPeer, sessionId, 'host')
@@ -210,6 +238,13 @@ async function verifyDirectDataChannel(hostSocket, clientSocket, sessionId) {
     if ((await delivery) !== payload) {
       throw new Error('Direct DataChannel payload did not match')
     }
+    const viewerReady = waitForPeerSignal(hostSocket, 'direct-ready', sessionId)
+    sendPeerSignal(clientSocket, { type: 'direct-ready', sessionId })
+    await viewerReady
+    const hostReady = waitForPeerSignal(clientSocket, 'direct-ready', sessionId)
+    sendPeerSignal(hostSocket, { type: 'direct-ready', sessionId })
+    await hostReady
+    await onReady?.()
   } finally {
     hostSignal.dispose()
     clientSignal.dispose()
@@ -223,6 +258,18 @@ async function post(path, body) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body)
+  })
+}
+
+async function adminRequest(path, admin, options = {}) {
+  return await fetch(`${httpOrigin}${path}`, {
+    ...options,
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${admin.loginCode}`,
+      'x-orca-device': admin.deviceName,
+      ...(options.headers ?? {})
+    }
   })
 }
 
@@ -255,10 +302,14 @@ async function login(username, deviceName, clientKind, passwordHash) {
 async function openPeer(path, frame) {
   const socket = new WebSocket(`${wsOrigin}${path}`)
   socket.binaryType = 'arraybuffer'
-  await waitForOpen(socket)
-  const message = waitForMessage(socket)
-  socket.send(JSON.stringify(frame))
-  return { socket, message: await message }
+  try {
+    await waitForOpen(socket)
+    const message = waitForMessage(socket)
+    socket.send(JSON.stringify(frame))
+    return { socket, message: await message }
+  } catch (error) {
+    throw new Error(`WebSocket ${path}: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 async function run() {
@@ -295,10 +346,77 @@ async function run() {
   await register(outsiderName, passwordHash)
 
   const hostLogin = await login(ownerName, 'smoke-pc', 'desktop', passwordHash)
-  await login(ownerName, 'smoke-pc-secondary', 'desktop', passwordHash)
+  const secondaryHostLogin = await login(ownerName, 'smoke-pc-secondary', 'desktop', passwordHash)
   const viewerLogin = await login(viewerName, 'smoke-phone', 'mobile', passwordHash)
   const viewer2Login = await login(viewer2Name, 'smoke-phone-2', 'mobile', passwordHash)
   const outsiderLogin = await login(outsiderName, 'outsider-phone', 'mobile', passwordHash)
+  const adminLoginResponse = await post('/v1/admin/login', {
+    loginName: ownerName,
+    passwordHash,
+    deviceName: 'smoke-admin'
+  })
+  const adminLogin = await adminLoginResponse.json()
+  if (!adminLoginResponse.ok || (adminLogin.user.permissions & 4) === 0) {
+    throw new Error('First registered account did not receive administrator access')
+  }
+  const ordinaryAdminLogin = await post('/v1/admin/login', {
+    loginName: viewerName,
+    passwordHash,
+    deviceName: 'smoke-non-admin'
+  })
+  if (ordinaryAdminLogin.status !== 403) {
+    throw new Error('Ordinary account was allowed to log into the admin panel')
+  }
+  const ordinaryAdminRequest = await adminRequest('/v1/admin/users', {
+    loginCode: viewerLogin.loginCode,
+    deviceName: 'smoke-phone'
+  })
+  if (ordinaryAdminRequest.ok) {
+    throw new Error('Ordinary account accessed the admin API with a client session')
+  }
+  const adminPage = await fetch(`${httpOrigin}/admin`)
+  const adminHtml = await adminPage.text()
+  if (!adminPage.ok || !adminHtml.includes('Orca · 自建服务管理')) {
+    throw new Error('Admin page was not served')
+  }
+  const adminUsersResponse = await adminRequest('/v1/admin/users', adminLogin)
+  const adminUsers = await adminUsersResponse.json()
+  if (!adminUsersResponse.ok || !adminUsers.users.some((user) => user.id === adminLogin.user.id)) {
+    throw new Error('Admin user list did not return registered accounts')
+  }
+  const profileResponse = await adminRequest(
+    `/v1/admin/users/${outsiderLogin.user.id}`,
+    adminLogin,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ username: `${outsiderName}-renamed` })
+    }
+  )
+  const updatedProfile = await profileResponse.json()
+  if (!profileResponse.ok || updatedProfile.user.username !== `${outsiderName}-renamed`) {
+    throw new Error('Admin could not update user profile information')
+  }
+  const passwordResetResponse = await adminRequest(
+    `/v1/admin/users/${outsiderLogin.user.id}/password`,
+    adminLogin,
+    { method: 'POST', body: JSON.stringify({ passwordHash }) }
+  )
+  if (!passwordResetResponse.ok) {
+    throw new Error('Admin could not reset a user password')
+  }
+  const staleOutsiderSession = await post('/v1/auth/session', {
+    loginCode: outsiderLogin.loginCode,
+    deviceName: 'outsider-phone'
+  })
+  if (staleOutsiderSession.ok) {
+    throw new Error('Password reset did not revoke the user session')
+  }
+  const freshOutsiderLogin = await login(
+    `${outsiderName}-renamed`,
+    'outsider-after-reset',
+    'mobile',
+    passwordHash
+  )
   const ownerSession = await post('/v1/auth/session', {
     loginCode: hostLogin.loginCode,
     deviceName: 'smoke-pc'
@@ -306,8 +424,17 @@ async function run() {
   if (!ownerSession.ok) {
     throw new Error('Logging into a second PC invalidated the first PC session')
   }
-  const hostId = `host-${suffix}`
+  const hostPublicKeyB64 = crypto.randomBytes(32).toString('base64')
+  const hostId = `orca-${crypto.createHash('sha256').update(hostPublicKeyB64).digest('hex')}`
   const ownerProof = { loginCode: hostLogin.loginCode, deviceName: 'smoke-pc' }
+  const lastAdminDisable = await adminRequest(
+    `/v1/admin/users/${adminLogin.user.id}/disabled`,
+    adminLogin,
+    { method: 'PATCH', body: JSON.stringify({ disabled: true }) }
+  )
+  if (lastAdminDisable.ok) {
+    throw new Error('The last active administrator was allowed to be disabled')
+  }
 
   const hostRegistration = await post('/v1/relay/host/register', {
     ...ownerProof,
@@ -344,8 +471,8 @@ async function run() {
   }
 
   const reuseResponse = await post('/v1/relay/pairing/redeem', {
-    loginCode: outsiderLogin.loginCode,
-    deviceName: 'outsider-phone',
+    loginCode: freshOutsiderLogin.loginCode,
+    deviceName: 'outsider-after-reset',
     pairingCode: pairing.pairingCode
   })
   if (reuseResponse.ok) {
@@ -361,7 +488,8 @@ async function run() {
       type: 'host-auth',
       hostId,
       loginCode: hostLogin.loginCode,
-      deviceName: 'smoke-pc'
+      deviceName: 'smoke-pc',
+      publicKeyB64: hostPublicKeyB64
     })
     hostSocket = host.socket
     const hostHello = JSON.parse(host.message.data)
@@ -373,11 +501,78 @@ async function run() {
       throw new Error('Host authentication failed')
     }
 
+    const secondHostPublicKeyB64 = crypto.randomBytes(32).toString('base64')
+    const secondHostId = `orca-${crypto.createHash('sha256').update(secondHostPublicKeyB64).digest('hex')}`
+    const secondHost = await openPeer(`/v1/signal/host/${secondHostId}`, {
+      type: 'host-auth',
+      hostId: secondHostId,
+      loginCode: secondaryHostLogin.loginCode,
+      deviceName: 'smoke-pc-secondary',
+      publicKeyB64: secondHostPublicKeyB64
+    })
+    const deviceListResponse = await post('/v1/relay/devices', {
+      ...ownerProof,
+      hostId
+    })
+    const deviceList = await deviceListResponse.json()
+    if (
+      !deviceListResponse.ok ||
+      !deviceList.hosts.some((entry) => entry.hostId === secondHostId) ||
+      !Array.isArray(deviceList.guests)
+    ) {
+      throw new Error('Same-account online hosts were not discoverable')
+    }
+    const guestCode = crypto.randomBytes(12).toString('hex')
+    const guestProof = crypto
+      .createHash('sha256')
+      .update(`orca-signal-v1:${guestCode}`)
+      .digest('hex')
+    const createGuest = await post('/v1/relay/guests/create', {
+      ...ownerProof,
+      hostId,
+      proof: guestProof
+    })
+    if (!createGuest.ok) {
+      throw new Error('Guest pairing invite creation failed')
+    }
+    const guestRedeemResponse = await post('/v1/relay/guests/redeem', {
+      proof: guestProof,
+      deviceName: 'smoke-guest'
+    })
+    const guestRedeem = await guestRedeemResponse.json()
+    if (
+      !guestRedeemResponse.ok ||
+      guestRedeem.host.hostId !== hostId ||
+      guestRedeem.host.publicKeyB64 !== hostPublicKeyB64 ||
+      !/^[0-9a-f]{64}$/i.test(guestRedeem.pairingToken)
+    ) {
+      throw new Error('Guest pairing redemption failed')
+    }
+    const guestReplay = await post('/v1/relay/guests/redeem', {
+      proof: guestProof,
+      deviceName: 'smoke-guest-replay'
+    })
+    if (guestReplay.ok) {
+      throw new Error('Guest pairing code was reusable')
+    }
+    const guestPeer = await openPeer(`/v1/signal/client/${hostId}`, {
+      type: 'client-auth',
+      hostId,
+      pairingToken: guestRedeem.pairingToken,
+      deviceName: 'smoke-guest',
+      sessionId: crypto.randomBytes(16).toString('hex')
+    })
+    if (!JSON.parse(guestPeer.message.data).ok) {
+      throw new Error('Guest signal authorization failed')
+    }
+    guestPeer.socket.close()
+    secondHost.socket.close()
+
     const outsider = await openPeer(`/v1/signal/client/${hostId}`, {
       type: 'client-auth',
       hostId,
-      loginCode: outsiderLogin.loginCode,
-      deviceName: 'outsider-phone',
+      loginCode: freshOutsiderLogin.loginCode,
+      deviceName: 'outsider-after-reset',
       sessionId: crypto.randomBytes(16).toString('hex')
     })
     outsiderSocket = outsider.socket
@@ -493,7 +688,32 @@ async function run() {
       if (!p2pHello.ok || p2pHello.serverDataRelay !== false) {
         throw new Error('P2P viewer did not receive a direct-only signaling session')
       }
-      await verifyDirectDataChannel(hostSocket, p2pClientSocket, p2pHello.sessionId)
+      await verifyDirectDataChannel(hostSocket, p2pClientSocket, p2pHello.sessionId, async () => {
+        const connectionResponse = await adminRequest('/v1/admin/connections', adminLogin)
+        const connectionBody = await connectionResponse.json()
+        if (
+          !connectionResponse.ok ||
+          !connectionBody.connections.some(
+            (connection) =>
+              connection.sessionId === p2pHello.sessionId &&
+              connection.state === 'P2P 加密直连已建立'
+          )
+        ) {
+          throw new Error('Admin panel did not report the authenticated P2P connection')
+        }
+        const usersResponse = await adminRequest('/v1/admin/users', adminLogin)
+        const usersBody = await usersResponse.json()
+        const viewer = usersBody.users.find((user) => user.id === viewerLogin.user.id)
+        if (
+          !usersResponse.ok ||
+          !viewer?.clients.some(
+            (client) =>
+              client.deviceName === 'smoke-phone' && client.connectionState === 'P2P 加密直连已建立'
+          )
+        ) {
+          throw new Error('Admin user details did not show the viewer P2P status')
+        }
+      })
     } finally {
       closed = waitForMessage(hostSocket)
       p2pClientSocket.close()
@@ -544,6 +764,37 @@ async function run() {
         socket.close()
       }
     }
+  }
+
+  const disableResponse = await adminRequest(
+    `/v1/admin/users/${outsiderLogin.user.id}/disabled`,
+    adminLogin,
+    { method: 'PATCH', body: JSON.stringify({ disabled: true }) }
+  )
+  if (!disableResponse.ok) {
+    throw new Error('Admin could not disable a user')
+  }
+  const disabledSession = await post('/v1/auth/session', {
+    loginCode: freshOutsiderLogin.loginCode,
+    deviceName: 'outsider-after-reset'
+  })
+  if (disabledSession.ok) {
+    throw new Error('Disabled account retained an authenticated session')
+  }
+  const disabledLogin = await post('/v1/auth/login', {
+    loginName: `${outsiderName}-renamed`,
+    passwordHash,
+    deviceName: 'outsider-disabled-login',
+    clientKind: 'mobile',
+    remember: true
+  })
+  if (disabledLogin.status !== 403) {
+    throw new Error('Disabled account was allowed to create a new session')
+  }
+  const adminLogsResponse = await adminRequest('/v1/admin/logs?limit=200', adminLogin)
+  const adminLogs = await adminLogsResponse.json()
+  if (!adminLogsResponse.ok || !adminLogs.logs.some((entry) => entry.action === 'user_disabled')) {
+    throw new Error('Admin action was not written to the audit log')
   }
 }
 

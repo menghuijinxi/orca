@@ -9,10 +9,16 @@ import { useMobileTranslation } from '../src/i18n/use-mobile-translation'
 import {
   clearSelfHostedRelayAccount,
   preloadSelfHostedRelayAccount,
-  redeemSelfHostedRelayPairingCode,
   readSelfHostedRelayAccount,
   signInSelfHostedRelayAccount
 } from '../src/transport/p2p/self-hosted-relay-account'
+import { handOffDirectHost } from '../src/pairing/pasted-pairing-code'
+import { SELF_HOSTED_RELAY_DEFAULT_HTTP_URL } from '../../src/shared/remote-runtime/self-hosted/account-api'
+import {
+  listDirectDevices,
+  type DirectHost,
+  type DirectLogin
+} from '../../src/shared/remote-runtime/self-hosted/direct-access'
 import {
   SettingsNote,
   SettingsScreen,
@@ -25,32 +31,50 @@ export default function SelfHostedRelayScreen() {
   const router = useRouter()
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
-  const [httpUrl, setHttpUrl] = useState('')
+  const [httpUrl, setHttpUrl] = useState(SELF_HOSTED_RELAY_DEFAULT_HTTP_URL)
   const [loginName, setLoginName] = useState('')
   const [password, setPassword] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
-  const [pairingCode, setPairingCode] = useState('')
-  const [pairedHostId, setPairedHostId] = useState<string | null>(null)
+  const [onlineHosts, setOnlineHosts] = useState<DirectHost[]>([])
   const [registering, setRegistering] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [pairingBusy, setPairingBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [accountName, setAccountName] = useState<string | null>(null)
   const [userId, setUserId] = useState<number>()
   const [traffic, setTraffic] = useState(directTraffic.summary)
 
   useEffect(() => {
-    void preloadSelfHostedRelayAccount().then(() => {
+    let active = true
+    const load = async (): Promise<void> => {
+      await preloadSelfHostedRelayAccount()
       const current = readSelfHostedRelayAccount().account
       if (current) {
         setHttpUrl(current.httpUrl)
         setAccountName(current.deviceName)
         setUserId(current.userId)
+        if (current.loginCode) {
+          try {
+            const result = await listDirectDevices(current.httpUrl, current as DirectLogin)
+            if (active) {
+              setOnlineHosts(result.hosts)
+            }
+          } catch {
+            if (active) {
+              setOnlineHosts([])
+            }
+          }
+        }
       }
-    })
+    }
+    void load()
+    const hostTimer = setInterval(() => void load(), 5000)
     const timer = setInterval(() => setTraffic(directTraffic.summary()), 1000)
-    return () => clearInterval(timer)
+    return () => {
+      active = false
+      clearInterval(timer)
+      clearInterval(hostTimer)
+    }
   }, [])
 
   const submit = async (): Promise<void> => {
@@ -88,28 +112,12 @@ export default function SelfHostedRelayScreen() {
       await clearSelfHostedRelayAccount()
       setAccountName(null)
       setUserId(undefined)
-      setPairedHostId(null)
+      setOnlineHosts([])
       setPassword('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '无法清除凭据')
     } finally {
       setBusy(false)
-    }
-  }
-
-  const redeemPairingCode = async (): Promise<void> => {
-    if (pairingBusy || !pairingCode.trim()) {
-      return
-    }
-    setPairingBusy(true)
-    setError(null)
-    try {
-      setPairedHostId(await redeemSelfHostedRelayPairingCode(pairingCode))
-      setPairingCode('')
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '配对失败')
-    } finally {
-      setPairingBusy(false)
     }
   }
 
@@ -198,41 +206,34 @@ export default function SelfHostedRelayScreen() {
             <SettingsNote>{`${httpUrl} · 用户 ID ${userId ?? '—'} · ${accountName}`}</SettingsNote>
             <SettingsNote>{traffic}</SettingsNote>
             <SheetPrimaryButton
-              label={t('settings.selfHostedRelay.scan', '扫码添加电脑')}
-              onPress={() => router.push('/pair-scan')}
-              disabled={busy || pairingBusy}
+              label={t('settings.selfHostedRelay.scan', '扫码或输入配对码')}
+              onPress={() => router.push({ pathname: '/pair-scan', params: { entry: 'code' } })}
+              disabled={busy}
             />
-            <TextField
-              label={t('settings.selfHostedRelay.pairingCode', '其他账号的一次性授权码')}
-              value={pairingCode}
-              onChangeText={setPairingCode}
-              autoCapitalize="none"
-              autoCorrect={false}
-              disabled={pairingBusy}
-            />
-            <SheetPrimaryButton
-              label={
-                pairingBusy
-                  ? t('settings.selfHostedRelay.pairing', '兑换中…')
-                  : t('settings.selfHostedRelay.pair', '兑换授权码')
-              }
-              onPress={() => void redeemPairingCode()}
-              busy={pairingBusy}
-              disabled={pairingBusy || !pairingCode.trim()}
-              size="compact"
-            />
-            {pairedHostId ? (
-              <SettingsNote>
-                {t('settings.selfHostedRelay.pairedHost', '已授权，请继续扫码：{{hostId}}', {
-                  hostId: pairedHostId
-                })}
-              </SettingsNote>
-            ) : null}
+            {onlineHosts.map((host) => {
+              const current = readSelfHostedRelayAccount().account
+              return (
+                <SheetPrimaryButton
+                  key={host.hostId}
+                  label={`直接连接 ${host.deviceName}`}
+                  onPress={() => {
+                    if (!current?.loginCode) {
+                      setError('登录凭据不可用，请重新登录')
+                      return
+                    }
+                    handOffDirectHost(host, current as DirectLogin)
+                    router.push('/pair-scan')
+                  }}
+                  disabled={busy}
+                  size="compact"
+                />
+              )
+            })}
             <SheetPrimaryButton
               label={t('settings.selfHostedRelay.disconnect', '退出自建账号')}
               onPress={() => void disconnect()}
               busy={busy}
-              disabled={busy || pairingBusy}
+              disabled={busy}
             />
           </View>
         </SettingsSection>

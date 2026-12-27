@@ -22,6 +22,7 @@ import { watchHostDeviceKeyMigration } from '../../pairing/mobile-host-device-ke
 import { prepareMobileDeviceKeyAuthSession } from '../encryption/mobile-device-key-auth-session'
 import { directSocketFactory } from '../p2p/self-hosted-direct-socket'
 import { readSelfHostedRelayAccount } from '../p2p/self-hosted-relay-account'
+import { resolveDirectAccess } from '../../../../src/shared/remote-runtime/self-hosted/direct-access'
 
 export function openHostLogicalClient(
   host: HostProfile,
@@ -30,7 +31,24 @@ export function openHostLogicalClient(
 ): RpcClient {
   const relayAccount = Platform.OS === 'web' ? null : readSelfHostedRelayAccount()
   const selfHostedAccount = relayAccount?.state === 'ready' ? relayAccount.account : null
-  const directUnavailable = Platform.OS !== 'web' && relayAccount?.state !== 'ready'
+  let selfHostedEndpoint = false
+  try {
+    const parsedEndpoint = new URL(host.endpoint)
+    selfHostedEndpoint = Platform.OS !== 'web' && parsedEndpoint.pathname.startsWith('/p2p/')
+  } catch {
+    selfHostedEndpoint = false
+  }
+  const directUnavailable =
+    Platform.OS !== 'web' &&
+    selfHostedEndpoint &&
+    (!relayAccount ||
+      relayAccount.state !== 'ready' ||
+      !resolveDirectAccess(
+        host.endpoint,
+        host.publicKeyB64,
+        relayAccount.account,
+        relayAccount.guests
+      ))
   // Keep app-visible RPC/subscription identity stable while replacing physical sockets.
   // Web runs no relay supervisor, so it must keep dialing whatever endpoint it has.
   const logical = createStableLogicalRpcClient(
@@ -40,8 +58,18 @@ export function openHostLogicalClient(
           onLog,
           hostId: host.id,
           previouslyConnected: options?.previouslyConnected,
-          ...(selfHostedAccount
-            ? { createSocket: directSocketFactory(selfHostedAccount, host.publicKeyB64) }
+          ...(selfHostedEndpoint
+            ? {
+                createSocket: directSocketFactory(
+                  resolveDirectAccess(
+                    host.endpoint,
+                    host.publicKeyB64,
+                    selfHostedAccount,
+                    relayAccount?.guests ?? []
+                  )!,
+                  host.publicKeyB64
+                )
+              }
             : {}),
           prepareDeviceKeyAuth:
             Platform.OS === 'web'
@@ -53,7 +81,7 @@ export function openHostLogicalClient(
                     deviceToken: host.deviceToken
                   })
         }),
-    selfHostedAccount ? 'self-hosted-direct' : directPathForEndpoint(host.endpoint)
+    selfHostedEndpoint ? 'self-hosted-direct' : directPathForEndpoint(host.endpoint)
   )
   if (Platform.OS === 'web') {
     return logical
@@ -61,11 +89,11 @@ export function openHostLogicalClient(
 
   setHostReachesOffLan(
     host.id,
-    selfHostedAccount !== null || host.relay !== undefined || isTailscaleEndpoint(host.endpoint)
+    selfHostedEndpoint || host.relay !== undefined || isTailscaleEndpoint(host.endpoint)
   )
-  setHostUsesRelay(host.id, selfHostedAccount === null && host.relay !== undefined)
+  setHostUsesRelay(host.id, !selfHostedEndpoint && host.relay !== undefined)
   const endpointLifecycle =
-    selfHostedAccount || directUnavailable
+    selfHostedEndpoint || directUnavailable
       ? null
       : startMobileEndpointLifecycle(logical, host, onLog)
   let wasBackgrounded = AppState.currentState === 'background'

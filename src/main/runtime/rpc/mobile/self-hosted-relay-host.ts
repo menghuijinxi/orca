@@ -8,10 +8,13 @@ import {
 } from '../../../../shared/remote-runtime/self-hosted/direct-peer-session'
 import { SelfHostedDataChannelTransport } from './self-hosted-datachannel-transport'
 import type { SelfHostedRelayHostOptions } from './self-hosted-relay-host-config'
-import { isSelfHostedRelayHello } from './self-hosted-relay-signal'
+import { extractSelfHostedSignal, isSelfHostedRelayHello } from './self-hosted-relay-signal'
+import { answerDirectEnrollment } from '../../../../shared/remote-runtime/self-hosted/direct-enrollment'
+import { desktopDirect } from '../../../../shared/remote-runtime/self-hosted/desktop-direct-state'
 
 export class SelfHostedRelayHost {
   private readonly transport = new SelfHostedDataChannelTransport()
+  private readonly grants = new WeakMap<WebSocket, string>()
   private readonly sessions = new Map<string, SelfHostedDirectPeerSession>()
   private readonly pendingSignals = new Map<string, SelfHostedDirectSignal[]>()
   private readonly detachTransport: () => void
@@ -22,9 +25,11 @@ export class SelfHostedRelayHost {
   private stopped = false
 
   constructor(private readonly options: SelfHostedRelayHostOptions) {
-    this.detachTransport = options.wiring.attachTransport(this.transport, () => ({
+    this.detachTransport = options.wiring.attachTransport(this.transport, (socket) => ({
       transport: 'direct',
-      offComputer: true
+      directGrant: this.grants.get(socket),
+      offComputer: true,
+      selfHostedDirect: true
     }))
   }
 
@@ -48,6 +53,10 @@ export class SelfHostedRelayHost {
     this.options.onState?.('closed')
   }
 
+  markSecureReady(ws: WebSocket): void {
+    this.transport.markSecureReady(ws)
+  }
+
   private connectSignal(): void {
     this.options.onState?.('connecting')
     const signalUrl = new URL(
@@ -68,6 +77,7 @@ export class SelfHostedRelayHost {
         JSON.stringify({
           type: 'host-auth',
           hostId: this.options.hostId,
+          publicKeyB64: this.options.e2eeKeypair.publicKeyB64,
           loginCode: this.options.loginCode,
           deviceName: this.options.deviceName
         })
@@ -116,7 +126,7 @@ export class SelfHostedRelayHost {
       this.options.onState?.('connected')
       return
     }
-    const signal = extractSignal(payload)
+    const signal = extractSelfHostedSignal(payload)
     if (!signal) {
       this.options.onState?.('failed', 'invalid_signal')
       return
@@ -149,10 +159,17 @@ export class SelfHostedRelayHost {
       this.options.onState?.('failed', 'unexpected_signal')
       return
     }
-    this.acceptOffer(signal)
+    const envelope = payload as Record<string, unknown>
+    const grant = typeof envelope.grant === 'string' ? envelope.grant : ''
+    const name = typeof envelope.fromDevice === 'string' ? envelope.fromDevice : ''
+    this.acceptOffer(signal, grant, name)
   }
 
-  private acceptOffer(offer: Extract<SelfHostedDirectSignal, { type: 'offer' }>): void {
+  private acceptOffer(
+    offer: Extract<SelfHostedDirectSignal, { type: 'offer' }>,
+    grant: string,
+    name: string
+  ): void {
     if (this.sessions.has(offer.sessionId)) {
       this.sendSignal({ type: 'direct-close', sessionId: offer.sessionId })
       return
@@ -168,13 +185,35 @@ export class SelfHostedRelayHost {
       onTraffic: this.options.onTraffic,
       role: 'answerer',
       sendSignal: (message) => this.sendSignal(message),
-      onChannel: (channel) =>
-        this.transport.attach(channel, () => {
-          if (this.sessions.get(offer.sessionId) === session) {
-            this.sessions.delete(offer.sessionId)
-          }
-          session.close(false)
-        }),
+      onChannel: (channel) => {
+        const directGrant = `${this.options.websocketUrl}/${grant}`
+        const socket = this.transport.attach(
+          channel,
+          () => {
+            if (this.sessions.get(offer.sessionId) === session) {
+              this.sessions.delete(offer.sessionId)
+            }
+            session.close(false)
+          },
+          () => session.markSecureReady(),
+          (request) =>
+            answerDirectEnrollment(request, this.options.e2eeKeypair.secretKey, (scope, code) => {
+              if (!name || this.stopped || this.sessions.get(offer.sessionId) !== session) {
+                throw new Error('会话已关闭')
+              }
+              if (grant.startsWith('guest:')) {
+                desktopDirect.consumeInvite(grant, code)
+              } else if (!this.options.userId || grant !== `owner:${this.options.userId}` || code) {
+                throw new Error('设备未授权')
+              }
+              return this.options.deviceRegistry.addDevice(name, scope, 'relay', [], {
+                directGrant,
+                offerTtlMs: 300_000
+              })
+            })
+        )
+        this.grants.set(socket, directGrant)
+      },
       onFailure: (reason) => {
         if (this.sessions.get(offer.sessionId) === session) {
           this.sessions.delete(offer.sessionId)
@@ -249,55 +288,4 @@ export class SelfHostedRelayHost {
     this.pendingSignals.clear()
     this.transport.closeAll()
   }
-}
-
-function extractSignal(value: unknown): SelfHostedDirectSignal | null {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    !('type' in value) ||
-    value.type !== 'signal' ||
-    !('message' in value) ||
-    !value.message ||
-    typeof value.message !== 'object' ||
-    !('type' in value.message) ||
-    !('sessionId' in value.message) ||
-    typeof value.message.sessionId !== 'string'
-  ) {
-    return null
-  }
-  const message = value.message
-  const sessionId = message.sessionId
-  if (typeof sessionId !== 'string') {
-    return null
-  }
-  if (
-    (message.type === 'offer' || message.type === 'answer') &&
-    'sdp' in message &&
-    typeof message.sdp === 'string'
-  ) {
-    return { type: message.type, sessionId, sdp: message.sdp }
-  }
-  if (
-    message.type === 'ice-candidate' &&
-    'candidate' in message &&
-    typeof message.candidate === 'string' &&
-    'sdpMid' in message &&
-    typeof message.sdpMid === 'string'
-  ) {
-    return {
-      type: message.type,
-      sessionId,
-      candidate: message.candidate,
-      sdpMid: message.sdpMid
-    }
-  }
-  if (
-    message.type === 'ice-complete' ||
-    message.type === 'direct-ready' ||
-    message.type === 'direct-close'
-  ) {
-    return { type: message.type, sessionId }
-  }
-  return null
 }

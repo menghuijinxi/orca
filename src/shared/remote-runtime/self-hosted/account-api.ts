@@ -1,6 +1,9 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
 
+export const SELF_HOSTED_RELAY_DEFAULT_HTTP_URL = 'https://39.99.153.9'
+export const SELF_HOSTED_RELAY_DEFAULT_WEBSOCKET_URL = 'wss://39.99.153.9'
+
 export function serverOrigin(value: string, kind: 'http' | 'ws'): string {
   const url = new URL(value.trim())
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)

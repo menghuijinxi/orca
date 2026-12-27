@@ -2,9 +2,8 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { AppState, View, Linking, ScrollView } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useCameraPermissions } from 'expo-camera'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { CameraOff, ChevronLeft, CircleAlert } from 'lucide-react-native'
-import { decodePairingUrl, parsePairingCode } from '../src/pairing/pairing'
 import { getPairingScanErrorMessage } from '../src/pairing/pairing-scan-error-message'
 import { takePastedPairingCode } from '../src/pairing/pasted-pairing-code'
 import {
@@ -13,7 +12,6 @@ import {
 } from '../src/pairing/pre-profile-pairing-coordinator'
 import type { ConnectionLogEntry } from '../src/diagnostics/connection/connection-log-types'
 import { formatConnectionLogHistory } from '../src/diagnostics/connection-diagnostics-report'
-import type { PairingOffer } from '../../src/shared/remote-runtime/pairing/mobile-relay-pairing-offer'
 import { useRefreshHostClient } from '../src/transport/connection/host-client-hooks'
 import { useThemedStyles } from '../src/theme/themed-styles'
 import { useMobileTranslation } from '../src/i18n/use-mobile-translation'
@@ -36,6 +34,12 @@ import { triggerError, triggerSelection, triggerSuccess } from '../src/platform/
 import { getPairingFailureMessage } from '../src/pairing/pairing-failure-message'
 import { PairScanCamera } from '../src/pairing/PairScanCamera'
 import { usePairScanReticleSize } from '../src/pairing/use-pair-scan-reticle-size'
+import { takeDirectHost } from '../src/pairing/pasted-pairing-code'
+import { connectDirectInvite } from '../src/pairing/direct-invite-connection'
+import type {
+  DirectHost,
+  DirectLogin
+} from '../../src/shared/remote-runtime/self-hosted/direct-access'
 
 // Bound initial pairing at ~25s (one connect timeout plus retry) so broken routes show an actionable error/log; live RPC retries indefinitely.
 const PAIRING_OVERALL_TIMEOUT_MS = 25_000
@@ -44,18 +48,20 @@ export default function PairScanScreen() {
   const styles = useThemedStyles(pairScanStylesSheet)
   const t = useMobileTranslation()
   const router = useRouter()
+  const params = useLocalSearchParams<{ entry?: string }>()
   const refreshHostClient = useRefreshHostClient()
   const insets = useSafeAreaInsets()
   // Feed's Paste code hands its code over in memory; it pairs without the camera.
   const [pastedCode] = useState(takePastedPairingCode)
+  const [selectedHost] = useState(takeDirectHost)
   const [permission, requestPermission, getPermission] = useCameraPermissions()
   const [status, setStatus] = useState<'scanning' | 'connecting' | 'error'>(() =>
-    pastedCode ? 'connecting' : 'scanning'
+    pastedCode || selectedHost ? 'connecting' : 'scanning'
   )
   const [decoded, setDecoded] = useState(false)
   const [paired, setPaired] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
-  const [pasteVisible, setPasteVisible] = useState(false)
+  const [pasteVisible, setPasteVisible] = useState(params.entry === 'code')
   const [cameraAsked, setCameraAsked] = useState(false)
   // Which way the last code came in, so a failure offers that way again first.
   const [lastCodePasted, setLastCodePasted] = useState(pastedCode !== null)
@@ -101,8 +107,7 @@ export default function PairScanScreen() {
       processingRef.current = true
       setLastCodePasted(false)
 
-      const offer = decodePairingUrl(data)
-      if (!offer) {
+      if (!data.startsWith('orca-p2p://pair?')) {
         triggerError()
         setStatus('error')
         setErrorMessage(getPairingScanErrorMessage(data, t))
@@ -112,7 +117,7 @@ export default function PairScanScreen() {
 
       setDecoded(true)
       triggerSelection()
-      void waitForBeat(SCAN_DECODE_BEAT_MS).then(() => testAndSave(offer))
+      void waitForBeat(SCAN_DECODE_BEAT_MS).then(() => testAndSave(data))
     },
     [t]
   )
@@ -129,8 +134,7 @@ export default function PairScanScreen() {
       logsRef.current = []
       setLogs([])
 
-      const offer = parsePairingCode(input)
-      if (!offer) {
+      if (!input.trim()) {
         triggerError()
         setStatus('error')
         setErrorMessage(
@@ -143,7 +147,7 @@ export default function PairScanScreen() {
         return
       }
 
-      void testAndSave(offer)
+      void testAndSave(input)
     },
     [t]
   )
@@ -155,6 +159,11 @@ export default function PairScanScreen() {
       handlePasteSubmit(pastedCode)
     }
   }, [handlePasteSubmit, pastedCode])
+  useEffect(() => {
+    if (selectedHost && !pastedCode) {
+      void testAndSave(selectedHost)
+    }
+  }, [pastedCode, selectedHost])
 
   // Scan code already asked for the camera: the system prompt opens with the screen, no Continue page.
   const cameraUndecided = permission !== null && !permission.granted && permission.canAskAgain
@@ -172,7 +181,7 @@ export default function PairScanScreen() {
     }
   }, [cameraAsked, cameraUndecided, pasteVisible, requestPermission, status])
 
-  async function testAndSave(offer: PairingOffer) {
+  async function testAndSave(input: string | { host: DirectHost; account: DirectLogin }) {
     // A decoded QR waits out the reticle beat; the screen may have left meanwhile.
     if (!mountedRef.current) {
       return
@@ -182,10 +191,27 @@ export default function PairScanScreen() {
     setLogs([])
     activePairingAttemptRef.current?.dispose()
 
+    let offer: Awaited<ReturnType<typeof connectDirectInvite>>['offer']
+    let createSocket: () => WebSocket
+    try {
+      const connected = await connectDirectInvite(
+        input,
+        typeof input === 'string' ? undefined : input.account.deviceName
+      )
+      offer = connected.offer
+      createSocket = connected.createSocket
+    } catch (cause) {
+      setStatus('error')
+      setErrorMessage(cause instanceof Error ? cause.message : '配对失败')
+      processingRef.current = false
+      return
+    }
+
     const attempt = startPreProfilePairing({
       offer,
       timeoutMs: PAIRING_OVERALL_TIMEOUT_MS,
       connectOptions: {
+        createSocket,
         onLog: (entry) => {
           if (!mountedRef.current || activePairingAttemptRef.current !== attempt) {
             return

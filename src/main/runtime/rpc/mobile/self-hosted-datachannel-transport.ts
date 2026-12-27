@@ -1,6 +1,7 @@
 import type { WebSocket } from 'ws'
 import type { MobileSocketPayload, MobileSocketTransport } from './mobile-socket-transport'
 import type { SelfHostedDataChannel } from '../../../../shared/remote-runtime/self-hosted/direct-peer-session'
+import { ENROLL_PREFIX } from '../../../../shared/remote-runtime/self-hosted/direct-enrollment'
 
 export class SelfHostedDataChannelTransport implements MobileSocketTransport {
   private messageHandler:
@@ -11,6 +12,7 @@ export class SelfHostedDataChannelTransport implements MobileSocketTransport {
     | null = null
   private readonly sockets = new Map<WebSocket, SelfHostedDataChannelSocket>()
   private readonly clientIds = new Map<WebSocket, string>()
+  private readonly readyHandlers = new Map<WebSocket, () => void>()
 
   onMessage(
     handler: (
@@ -40,11 +42,33 @@ export class SelfHostedDataChannelTransport implements MobileSocketTransport {
     return matches.length
   }
 
-  attach(channel: SelfHostedDataChannel, onClosed: () => void): WebSocket {
+  attach(
+    channel: SelfHostedDataChannel,
+    onClosed: () => void,
+    onAuthenticated: () => void,
+    enroll: (request: string) => string
+  ): WebSocket {
     const socket = new SelfHostedDataChannelSocket(channel)
     const typedSocket = socket as unknown as WebSocket
     this.sockets.set(typedSocket, socket)
+    this.readyHandlers.set(typedSocket, onAuthenticated)
+    let first = true
+    let enrolling = false
     channel.onmessage = ({ data }) => {
+      if (enrolling) {
+        socket.terminate()
+        return
+      }
+      if (first && typeof data === 'string' && data.startsWith(ENROLL_PREFIX)) {
+        enrolling = true
+        try {
+          socket.send(enroll(data.slice(ENROLL_PREFIX.length)))
+        } catch {
+          socket.terminate()
+        }
+        return
+      }
+      first = false
       const message = asPayload(data)
       if (message !== null) {
         this.messageHandler?.(message, () => {}, typedSocket)
@@ -56,6 +80,7 @@ export class SelfHostedDataChannelTransport implements MobileSocketTransport {
       const clientId = this.clientIds.get(typedSocket) ?? null
       this.sockets.delete(typedSocket)
       this.clientIds.delete(typedSocket)
+      this.readyHandlers.delete(typedSocket)
       const hasOtherConnections =
         clientId !== null && Array.from(this.clientIds.values()).includes(clientId)
       this.closeHandler?.(clientId, typedSocket, hasOtherConnections)
@@ -68,6 +93,10 @@ export class SelfHostedDataChannelTransport implements MobileSocketTransport {
     for (const socket of this.sockets.values()) {
       socket.terminate()
     }
+  }
+
+  markSecureReady(ws: WebSocket): void {
+    this.readyHandlers.get(ws)?.()
   }
 }
 

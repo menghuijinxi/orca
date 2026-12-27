@@ -49,6 +49,20 @@ const {
   loginDirectAccount
 } = require('../../../../src/shared/remote-runtime/self-hosted/account-api.ts')
 const {
+  requestAccount
+} = require('../../../../src/shared/remote-runtime/self-hosted/account-api.ts')
+const {
+  directEndpoint,
+  inviteProof,
+  redeemDirectInvite
+} = require('../../../../src/shared/remote-runtime/self-hosted/direct-access.ts')
+const {
+  enrollDirectDevice
+} = require('../../../../src/shared/remote-runtime/self-hosted/direct-enrollment.ts')
+const {
+  createDesktopSignalSocket
+} = require('../../../../src/shared/remote-runtime/self-hosted/desktop-direct-socket.ts')
+const {
   sendRemoteRuntimeRequestOnOwnSocket
 } = require('../../../../src/shared/remote-runtime/requests/remote-runtime-request-own-socket.ts')
 
@@ -208,11 +222,23 @@ async function run(directory) {
     deviceName: 'smoke-host',
     register: { username, email: `${username}@example.test`, phone: `${Date.now()}` }
   })
-  const viewer = await loginDirectAccount({ ...credentials, deviceName: 'smoke-viewer' })
+  const viewerName = `viewer-${randomUUID().slice(0, 8)}`
+  const guestCredentials = {
+    ...credentials,
+    loginName: viewerName,
+    password: randomUUID(),
+    deviceName: 'smoke-viewer',
+    clientKind: 'mobile',
+    register: { username: viewerName, email: `${viewerName}@example.test`, phone: `${Date.now()}1` }
+  }
+  const viewer = await loginDirectAccount(guestCredentials)
   const online = Promise.withResolvers()
   const host = new SelfHostedRelayHost({
     ...owner,
+    userId: owner.userId,
     hostId: deriveSelfHostedRelayHostId(e2eeKeypair.publicKeyB64),
+    deviceRegistry,
+    e2eeKeypair,
     wiring,
     onState: (state, detail) => {
       if (state === 'connected') {
@@ -227,11 +253,34 @@ async function run(directory) {
   try {
     host.start()
     await online.promise
-    desktopDirect.set({ ...viewer, server: viewer.httpUrl })
+    const code = randomBytes(12).toString('hex')
+    const proof = inviteProof(code)
+    await requestAccount(owner.httpUrl, 'relay/guests/create', {
+      loginCode: owner.loginCode,
+      deviceName: owner.deviceName,
+      hostId: deriveSelfHostedRelayHostId(e2eeKeypair.publicKeyB64),
+      proof
+    })
+    desktopDirect.invite(proof)
+    const guestAccess = await redeemDirectInvite(code, viewer.deviceName, owner.httpUrl)
+    const offer = await enrollDirectDevice(
+      guestAccess.host,
+      guestAccess.access,
+      code,
+      'runtime',
+      (length) => randomBytes(length),
+      () => createDesktopSignalSocket(guestAccess.access, guestAccess.host.hostId)
+    )
+    const enrolled = deviceRegistry.validateToken(offer.deviceToken)
+    if (!enrolled || enrolled.directGrant !== `${owner.websocketUrl}/guest:${proof}`) {
+      throw new Error('Guest E2EE enrollment did not bind a distinct direct-only credential')
+    }
+    desktopDirect.guests = [guestAccess.access]
+    desktopDirect.set(null)
     const connection = {
-      endpoint: 'ws://127.0.0.1:1',
+      endpoint: directEndpoint(guestAccess.access),
       hostPublicKeyB64: e2eeKeypair.publicKeyB64,
-      credential: { kind: 'token', deviceToken: device.token }
+      credential: { kind: 'token', deviceToken: offer.deviceToken }
     }
     const result = await sendRemoteRuntimeRequestOnOwnSocket(
       connection,

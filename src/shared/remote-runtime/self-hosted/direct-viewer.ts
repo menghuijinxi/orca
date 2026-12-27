@@ -7,7 +7,8 @@ import { DataChannelWebSocket } from './datachannel-websocket'
 
 export type SelfHostedDirectSocketOptions = {
   websocketUrl: string
-  loginCode: string
+  loginCode?: string
+  pairingToken?: string
   hostId: string
   deviceName: string
   onFailure?: (reason: string) => void
@@ -65,6 +66,7 @@ export function createDirectViewer(
     },
     onFailure: fail
   })
+  dataSocket.markSecureReady = () => directSession.markSecureReady()
 
   signal.onopen = () => {
     if (closed) {
@@ -75,9 +77,11 @@ export function createDirectViewer(
       JSON.stringify({
         type: 'client-auth',
         hostId: options.hostId,
-        loginCode: options.loginCode,
         deviceName: options.deviceName,
-        sessionId
+        sessionId,
+        ...(options.pairingToken
+          ? { pairingToken: options.pairingToken }
+          : { loginCode: options.loginCode })
       })
     )
   }

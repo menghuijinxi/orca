@@ -108,6 +108,9 @@ export class ClientSockets {
       },
       onBinary: (socket, bytes) => this.host.receiveBinary(bytes, socket.ws, socket),
       onReady: (socket, firstPairedDevice) => {
+        if (socket.transport.transport === 'direct' && socket.transport.selfHostedDirect === true) {
+          this.selfHostedRelayHost?.markSecureReady(socket.ws)
+        }
         connectionLog.record('connected', socket)
         this.host.events().ready(socket, firstPairedDevice)
       },
@@ -130,13 +133,17 @@ export class ClientSockets {
     })
     this.wiring = wiring
     this.stopWatchingAccount = desktopDirect.watch(() =>
-      this.startSelfHostedRelayHost(wiring, e2eeKeypair)
+      this.startSelfHostedRelayHost(wiring, e2eeKeypair, deviceRegistry)
     )
-    this.startSelfHostedRelayHost(wiring, e2eeKeypair)
+    this.startSelfHostedRelayHost(wiring, e2eeKeypair, deviceRegistry)
     return wiring
   }
 
-  private startSelfHostedRelayHost(wiring: MobileSocketWiring, e2eeKeypair: E2EEKeypair): void {
+  private startSelfHostedRelayHost(
+    wiring: MobileSocketWiring,
+    e2eeKeypair: E2EEKeypair,
+    deviceRegistry: DeviceRegistry
+  ): void {
     this.selfHostedRelayHost?.stop()
     this.selfHostedRelayHost = null
     const account = desktopDirect.account()
@@ -149,6 +156,9 @@ export class ClientSockets {
       this.selfHostedRelayHost = new SelfHostedRelayHost({
         websocketUrl: trustedSignalOrigin(account.websocketUrl),
         loginCode: account.loginCode,
+        userId: account.userId,
+        deviceRegistry,
+        e2eeKeypair,
         hostId,
         deviceName: account.deviceName,
         wiring,

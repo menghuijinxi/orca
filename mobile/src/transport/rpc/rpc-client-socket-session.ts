@@ -225,6 +225,10 @@ export class RpcClientSocketSession {
             policy.noteV2Authenticated()
           }
           keyAuth?.onAuthenticated()
+          const secureReadySocket = this.socket as WebSocket & {
+            markSecureReady?: () => void
+          }
+          secureReadySocket.markSecureReady?.()
           this.options.onAuthenticated(this)
         },
         onText: (plaintext) => {

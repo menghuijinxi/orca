@@ -28,9 +28,11 @@ import { reserveBrowserTunnelOrcaListenerPort } from '../../../../browser/networ
 export const WEBSOCKET_TRANSPORT_MAX_MESSAGE_BYTES = REMOTE_RUNTIME_MAX_INBOUND_FRAME_BYTES
 export type DirectSocketSource = {
   transport: 'direct'
+  directGrant?: string
   sourceClass?: NetworkSourceClass
   offComputer?: boolean
   hasUpgradeOrigin?: boolean
+  selfHostedDirect?: boolean
 }
 // Allow many remote-desktop streams so stale ones cannot starve control RPCs.
 const WEBSOCKET_TRANSPORT_MAX_CONNECTIONS = 128

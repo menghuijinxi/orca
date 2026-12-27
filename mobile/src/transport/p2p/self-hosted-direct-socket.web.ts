@@ -1,8 +1,5 @@
-import type { SelfHostedRelayAccount } from './self-hosted-relay-account'
+import type { DirectAccess } from '../../../../src/shared/remote-runtime/self-hosted/direct-access'
 
-export function directSocketFactory(
-  _account: SelfHostedRelayAccount,
-  _publicKey: string
-): () => WebSocket {
+export function directSocketFactory(_access: DirectAccess, _publicKey: string): () => WebSocket {
   throw new Error('Use the native app for direct pairing')
 }

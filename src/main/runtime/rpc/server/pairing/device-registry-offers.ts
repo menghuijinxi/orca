@@ -39,7 +39,7 @@ export class DeviceRegistryOffers {
       this.store.devices,
       scope,
       this.sightings.seenDeviceIds
-    ).filter((offer) => !this.separateOfferIds.has(offer.deviceId))
+    ).filter((offer) => !offer.directGrant && !this.separateOfferIds.has(offer.deviceId))
     return createdByDeviceId === undefined
       ? offers
       : offers.filter((offer) => offer.createdByDeviceId === createdByDeviceId)

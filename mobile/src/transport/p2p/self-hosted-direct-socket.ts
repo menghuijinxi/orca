@@ -7,25 +7,23 @@ import {
 import { createDirectViewer } from '../../../../src/shared/remote-runtime/self-hosted/direct-viewer'
 import { deriveSelfHostedRelayHostId } from '../../../../src/shared/remote-runtime/self-hosted/host-id'
 import { randomSecureBytes } from '../../platform/random-secure-bytes'
-import {
-  readSelfHostedRelayAccount,
-  type SelfHostedRelayAccount
-} from './self-hosted-relay-account'
+import type { DirectAccess } from '../../../../src/shared/remote-runtime/self-hosted/direct-access'
 import { directTraffic } from './traffic'
 
-export function directSocketFactory(account: SelfHostedRelayAccount, publicKey: string) {
+export function directSocketFactory(access: DirectAccess, publicKey: string) {
   const hostId = deriveSelfHostedRelayHostId(publicKey)
   return (): WebSocket => {
-    if (readSelfHostedRelayAccount().account !== account) {
-      throw new Error('自建账号已更改，请重新连接')
-    }
     const peer = new RTCPeerConnection({
       iceServers: SELF_HOSTED_ICE_SERVERS.map(({ urls }) => ({ urls }))
     })
     return createDirectViewer(
       {
-        ...account,
+        deviceName: access.deviceName,
+        websocketUrl: access.websocketUrl,
         hostId,
+        ...('pairingToken' in access
+          ? { pairingToken: access.pairingToken }
+          : { loginCode: access.loginCode }),
         onTraffic: directTraffic.count,
         onFailure: directTraffic.fail
       },

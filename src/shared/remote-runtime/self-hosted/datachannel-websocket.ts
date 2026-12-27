@@ -17,6 +17,7 @@ export class DataChannelWebSocket {
   private didEmitError = false
   private channel: SelfHostedDataChannel | null = null
   onpong?: () => void
+  markSecureReady?: () => void
 
   constructor(private readonly onDispose: () => void) {}
 

@@ -51,8 +51,8 @@ export function AccountStartScreen() {
           <Text style={styles.or}>{t('account.start.or', 'or')}</Text>
           <AccountButton
             icon={<ScanQrCode size={18} color={colors.textMuted} strokeWidth={2.2} />}
-            label={t('account.start.scan', 'Scan QR code')}
-            onPress={() => router.push('/pair-scan')}
+            label={t('account.start.scanOrCode', '扫码或输入配对码')}
+            onPress={() => router.push({ pathname: '/pair-scan', params: { entry: 'code' } })}
           />
         </>
       }
@@ -64,7 +64,7 @@ export function AccountStartScreen() {
       <Text style={[text.message, text.centred, styles.message]}>
         {t(
           'account.start.directMessage',
-          '先登录自建账号，再扫描电脑上的手机配对二维码。无需 Orca 云账号。'
+          '扫码或输入电脑生成的配对码即可远程连接，无需登录。登录自建账号后，同账号在线电脑会自动显示。'
         )}
       </Text>
       {/* Large text needs the room more than a centred logo. */}

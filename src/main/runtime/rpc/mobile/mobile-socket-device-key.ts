@@ -72,6 +72,12 @@ export function resolveSocketDeviceKey(
   if (lookup.kind !== 'found') {
     return lookup
   }
+  if (
+    lookup.device.directGrant &&
+    (metadata.transport !== 'direct' || metadata.directGrant !== lookup.device.directGrant)
+  ) {
+    return { kind: 'refused' }
+  }
   // Enforce token auth's Relay binding; forks inherit it. Never answer unknown for an existing device or the client deletes its key.
   if (
     metadata.transport === 'relay' &&

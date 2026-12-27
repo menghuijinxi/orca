@@ -7,10 +7,7 @@ import {
   relayCredentialProvision,
   relayPairingEndpointsRead
 } from './mobile-relay-pairing-operations'
-import {
-  createMobileRelayPairingJournal,
-  type MobileRelayPairingJournal
-} from './mobile-relay-pairing-journal'
+import type { MobileRelayPairingJournal } from './mobile-relay-pairing-journal'
 import {
   clearMobileRelayPairingJournal,
   releaseMobileRelayPairingJournal,
@@ -41,6 +38,7 @@ import { activateHostDeviceKey } from '../host-credentials/host-device-key-store
 import { assertMobilePairingOffer } from './mobile-pairing-offer-scope'
 import * as pairing from './pairing-direct-candidate'
 import { createPairingStageDeadline } from './pairing-stage-deadline'
+import { createPreProfilePairingJournal } from './pre-profile-pairing-journal'
 
 export type PreProfilePairingAttempt = {
   readonly result: Promise<{ hostId: string }>
@@ -88,8 +86,6 @@ const defaultDependencies: Dependencies = {
   platform: Platform.OS
 }
 
-// How long a new scan lets a previous attempt's recovery publish a committed
-// install before the new journal supersedes it.
 const PENDING_RECOVERY_WAIT_MS = 8_000
 
 export function startPreProfilePairing(args: {
@@ -174,7 +170,6 @@ async function runPairing(
 ): Promise<{ hostId: string }> {
   assertMobilePairingOffer(offer)
   const now = dependencies.now()
-  // Use the preserved host id for every artifact so re-pairing updates one card (STA-1840).
   const { id: hostId, name: hostName } = await dependencies.resolveHostIdentity(
     offer.publicKeyB64,
     `host-${now}`,
@@ -182,21 +177,24 @@ async function runPairing(
   )
   const identity = { hostId, hostName, openedBy, now }
   const platform = dependencies.platform
-  const options = await pairing.directPairingOptions(platform, offer.publicKeyB64, connectOptions)
+  const options = await pairing.directPairingOptions(
+    platform,
+    offer.publicKeyB64,
+    offer.deviceToken,
+    connectOptions
+  )
   assertPairingActive(isDisposed)
-  let journal: MobileRelayPairingJournal | null = null
-  if (!options.createSocket && offer.relay && platform !== 'web') {
-    // Give committed recovery a bounded publication chance before the new scan supersedes its journal.
-    await dependencies.recoverPendingJournal()
-    assertPairingActive(isDisposed)
-    journal = createMobileRelayPairingJournal({
-      offer: { ...offer, relay: offer.relay },
-      ...identity
-    })
-    await dependencies.saveJournal(journal)
-    onJournalSaved(journal.metadata.journalId)
-    assertPairingActive(isDisposed)
-  }
+  let journal: MobileRelayPairingJournal | null =
+    options.createSocket || platform === 'web'
+      ? null
+      : await createPreProfilePairingJournal({
+          offer,
+          ...identity,
+          recover: dependencies.recoverPendingJournal,
+          save: dependencies.saveJournal,
+          onSaved: onJournalSaved,
+          assertActive: () => assertPairingActive(isDisposed)
+        })
 
   const direct = pairing.planDirectPairingCandidate({
     offer,
@@ -250,7 +248,7 @@ async function runPairing(
 
   if (!journal) {
     return commitDirectPairingResult({
-      offer,
+      offer: platform === 'web' ? offer : { ...offer, relay: undefined },
       ...identity,
       client: winner.client,
       status: winner.status,
@@ -278,7 +276,6 @@ async function runPairing(
     if (winner.path !== 'direct') {
       throw new Error('relay pairing RPC unavailable after relay path authentication')
     }
-    // Log the refusal code because LAN-only success otherwise hides why relay was unavailable.
     log('info', 'Relay: desktop will not serve relay pairing', provision.error.code)
     return commitDirectPairingResult({
       offer,

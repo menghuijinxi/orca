@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <cstddef>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -8,6 +10,34 @@
 #include <sqlite3.h>
 
 #include <AuthStorage.h>
+
+struct RelayLoginSummary
+{
+    std::string deviceName;
+    std::string clientKind;
+    std::int64_t loginTime = 0;
+    std::int64_t lastLoginTime = 0;
+    std::int64_t expiresAt = 0;
+    std::string remoteAddress;
+};
+
+struct RelayAuditLog
+{
+    std::int64_t id = 0;
+    std::int64_t createdAt = 0;
+    std::int64_t actorUserId = 0;
+    std::string action;
+    std::int64_t targetUserId = 0;
+    std::string details;
+};
+
+struct RelayGuest
+{
+    std::string proof;
+    std::string hostId;
+    std::string deviceName;
+    std::int64_t expiresAt;
+};
 
 class SqliteAuthStorage final : public auth::AuthStorage
 {
@@ -39,8 +69,21 @@ public:
                                                        const std::string& code,
                                                        std::int64_t now);
     bool CanViewRelayHost(std::int64_t userId, const std::string& hostId);
+    bool CreateGuestInvite(std::int64_t owner, const std::string& hostId, const std::string& proof);
+    std::optional<RelayGuest> RedeemGuestInvite(const std::string& proof, const std::string& name,
+                                               const std::string& tokenHash);
+    std::optional<RelayGuest> FindGuest(const std::string& hostId, const std::string& tokenHash);
+    std::vector<RelayGuest> ListGuests(std::int64_t owner, const std::string& hostId);
+    bool RevokeGuest(std::int64_t owner, const std::string& hostId, const std::string& proof);
     bool RevokeRelayHostViewer(std::int64_t ownerUserId, std::int64_t viewerUserId,
                                const std::string& hostId);
+    bool IsUserDisabled(std::int64_t userId);
+    bool SetUserDisabled(std::int64_t userId, bool disabled);
+    void ExpireLogin(const std::string& loginCode, const std::string& deviceName);
+    std::vector<RelayLoginSummary> GetLoginSummaries(std::int64_t userId);
+    void AppendAuditLog(std::int64_t actorUserId, const std::string& action,
+                        std::int64_t targetUserId, const std::string& details);
+    std::vector<RelayAuditLog> GetAuditLogs(std::size_t limit);
 
 private:
     sqlite3* database_ = nullptr;

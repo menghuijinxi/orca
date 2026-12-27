@@ -23,6 +23,7 @@ add_subdirectory("${DIFFTOOL_AUTH_MODULE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/reus
 
 add_executable(orca-self-hosted-relay
     src/main.cpp
+    src/admin-page.h
     src/relay-websocket-server.cpp
     src/relay-websocket-server.h
     src/sqlite-auth-storage.cpp

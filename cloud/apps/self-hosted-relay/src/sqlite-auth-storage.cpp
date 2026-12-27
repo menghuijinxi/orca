@@ -1,5 +1,6 @@
 #include "sqlite-auth-storage.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
@@ -78,6 +79,20 @@ std::string TextColumn(sqlite3_stmt* statement, int column)
     return value == nullptr ? std::string() : std::string(value);
 }
 
+RelayLoginSummary ReadLoginSummary(sqlite3_stmt* statement)
+{
+    return {TextColumn(statement, 0), TextColumn(statement, 1),
+            sqlite3_column_int64(statement, 2), sqlite3_column_int64(statement, 3),
+            sqlite3_column_int64(statement, 4), TextColumn(statement, 5)};
+}
+
+RelayAuditLog ReadAuditLog(sqlite3_stmt* statement)
+{
+    return {sqlite3_column_int64(statement, 0), sqlite3_column_int64(statement, 1),
+            sqlite3_column_int64(statement, 2), TextColumn(statement, 3),
+            sqlite3_column_int64(statement, 4), TextColumn(statement, 5)};
+}
+
 auth::UserRecord ReadUser(sqlite3_stmt* statement, int offset = 0)
 {
     auth::UserRecord user;
@@ -154,10 +169,21 @@ SqliteAuthStorage::SqliteAuthStorage(const std::string& databasePath)
         "CREATE TABLE IF NOT EXISTS relay_pairing_codes ("
         "code TEXT PRIMARY KEY, host_id TEXT NOT NULL REFERENCES relay_hosts(host_id), "
         "owner_user_id INTEGER NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);"
+        "CREATE TABLE IF NOT EXISTS relay_guests ("
+        "proof TEXT PRIMARY KEY, host_id TEXT NOT NULL REFERENCES relay_hosts(host_id), "
+        "device_name TEXT NOT NULL DEFAULT '', token_hash TEXT UNIQUE, expires_at INTEGER NOT NULL);"
+        "CREATE INDEX IF NOT EXISTS idx_guest_host ON relay_guests(host_id);"
         "CREATE TABLE IF NOT EXISTS relay_host_viewers ("
         "host_id TEXT NOT NULL REFERENCES relay_hosts(host_id), viewer_user_id INTEGER NOT NULL "
         "REFERENCES users(id), paired_at INTEGER NOT NULL DEFAULT (unixepoch()), "
-        "PRIMARY KEY(host_id, viewer_user_id));";
+        "PRIMARY KEY(host_id, viewer_user_id));"
+        "CREATE TABLE IF NOT EXISTS relay_user_status ("
+        "user_id INTEGER PRIMARY KEY REFERENCES users(id), disabled INTEGER NOT NULL DEFAULT 0);"
+        "CREATE TABLE IF NOT EXISTS relay_audit_logs ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL DEFAULT (unixepoch()), "
+        "actor_user_id INTEGER NOT NULL DEFAULT 0, action TEXT NOT NULL, "
+        "target_user_id INTEGER NOT NULL DEFAULT 0, details TEXT NOT NULL DEFAULT '');"
+        "CREATE INDEX IF NOT EXISTS idx_relay_audit_logs_created ON relay_audit_logs(created_at DESC);";
     char* error = nullptr;
     if (sqlite3_exec(database_, schema, nullptr, nullptr, &error) != SQLITE_OK)
     {
@@ -243,7 +269,7 @@ std::int64_t SqliteAuthStorage::InsertUser(const auth::UserRecord& user)
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     Statement statement(database_,
                         "INSERT INTO users(username, stored_password, email, phone, register_time, auth) "
-                        "VALUES(?1, ?2, ?3, ?4, ?5, ?6)");
+                        "VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING");
     statement.BindText(1, user.GetUsername());
     statement.BindText(2, user.GetStoredPassword());
     statement.BindText(3, user.GetEmail());
@@ -251,6 +277,10 @@ std::int64_t SqliteAuthStorage::InsertUser(const auth::UserRecord& user)
     statement.BindInt64(5, user.GetRegisterTime());
     statement.BindInt64(6, static_cast<std::int32_t>(user.GetAuth()));
     statement.StepDone();
+    if (sqlite3_changes(database_) == 0)
+    {
+        throw std::runtime_error("用户名、邮箱或手机号已被使用");
+    }
     return sqlite3_last_insert_rowid(database_);
 }
 
@@ -492,6 +522,100 @@ bool SqliteAuthStorage::CanViewRelayHost(std::int64_t userId, const std::string&
     return statement.StepRow();
 }
 
+bool SqliteAuthStorage::CreateGuestInvite(std::int64_t owner, const std::string& hostId,
+                                         const std::string& proof)
+{
+    bool created = false;
+    RunTransaction([&] {
+        Statement cleanup(database_,
+                          "DELETE FROM relay_guests WHERE token_hash IS NULL AND (expires_at<=unixepoch() "
+                          "OR host_id IN (SELECT host_id FROM relay_hosts WHERE host_id=?1 AND owner_user_id=?2))");
+        cleanup.BindText(1, hostId);
+        cleanup.BindInt64(2, owner);
+        cleanup.StepDone();
+        Statement insert(database_,
+                         "INSERT INTO relay_guests(proof,host_id,expires_at) "
+                         "SELECT ?1,host_id,unixepoch()+300 FROM relay_hosts WHERE host_id=?2 AND owner_user_id=?3");
+        insert.BindText(1, proof);
+        insert.BindText(2, hostId);
+        insert.BindInt64(3, owner);
+        insert.StepDone();
+        created = sqlite3_changes(database_) == 1;
+    });
+    return created;
+}
+
+std::optional<RelayGuest> SqliteAuthStorage::RedeemGuestInvite(
+    const std::string& proof, const std::string& name, const std::string& tokenHash)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement redeem(database_,
+                     "UPDATE relay_guests SET device_name=?1,token_hash=?2 "
+                     "WHERE proof=?3 AND token_hash IS NULL AND expires_at>unixepoch() "
+                     "RETURNING host_id,expires_at");
+    redeem.BindText(1, name);
+    redeem.BindText(2, tokenHash);
+    redeem.BindText(3, proof);
+    if (!redeem.StepRow())
+    {
+        return std::nullopt;
+    }
+    RelayGuest guest{proof, TextColumn(redeem.Get(), 0), name, sqlite3_column_int64(redeem.Get(), 1)};
+    redeem.StepDone();
+    return guest;
+}
+
+std::optional<RelayGuest> SqliteAuthStorage::FindGuest(const std::string& hostId,
+                                                       const std::string& tokenHash)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement lookup(database_,
+                     "SELECT g.proof,g.device_name,g.expires_at FROM relay_guests g "
+                     "JOIN relay_hosts h ON h.host_id=g.host_id "
+                     "LEFT JOIN relay_user_status s ON s.user_id=h.owner_user_id "
+                     "WHERE g.host_id=?1 AND g.token_hash=?2 AND coalesce(s.disabled,0)=0");
+    lookup.BindText(1, hostId);
+    lookup.BindText(2, tokenHash);
+    if (!lookup.StepRow())
+    {
+        return std::nullopt;
+    }
+    return RelayGuest{TextColumn(lookup.Get(), 0), hostId, TextColumn(lookup.Get(), 1),
+                      sqlite3_column_int64(lookup.Get(), 2)};
+}
+
+std::vector<RelayGuest> SqliteAuthStorage::ListGuests(std::int64_t owner, const std::string& hostId)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement lookup(database_,
+                     "SELECT g.proof,g.device_name,g.expires_at FROM relay_guests g "
+                     "JOIN relay_hosts h ON h.host_id=g.host_id WHERE g.host_id=?1 AND h.owner_user_id=?2 "
+                     "AND (g.token_hash IS NOT NULL OR g.expires_at>unixepoch()) ORDER BY g.expires_at DESC");
+    lookup.BindText(1, hostId);
+    lookup.BindInt64(2, owner);
+    std::vector<RelayGuest> guests;
+    while (lookup.StepRow())
+    {
+        guests.push_back({TextColumn(lookup.Get(), 0), hostId, TextColumn(lookup.Get(), 1),
+                          sqlite3_column_int64(lookup.Get(), 2)});
+    }
+    return guests;
+}
+
+bool SqliteAuthStorage::RevokeGuest(std::int64_t owner, const std::string& hostId,
+                                   const std::string& proof)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement remove(database_,
+                     "DELETE FROM relay_guests WHERE proof=?1 AND host_id IN "
+                     "(SELECT host_id FROM relay_hosts WHERE host_id=?2 AND owner_user_id=?3)");
+    remove.BindText(1, proof);
+    remove.BindText(2, hostId);
+    remove.BindInt64(3, owner);
+    remove.StepDone();
+    return sqlite3_changes(database_) == 1;
+}
+
 bool SqliteAuthStorage::RevokeRelayHostViewer(
     std::int64_t ownerUserId, std::int64_t viewerUserId, const std::string& hostId)
 {
@@ -510,4 +634,111 @@ bool SqliteAuthStorage::RevokeRelayHostViewer(
     remove.BindInt64(2, viewerUserId);
     remove.StepDone();
     return sqlite3_changes(database_) > 0;
+}
+
+bool SqliteAuthStorage::IsUserDisabled(std::int64_t userId)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement statement(database_, "SELECT disabled FROM relay_user_status WHERE user_id=?1");
+    statement.BindInt64(1, userId);
+    return statement.StepRow() && sqlite3_column_int(statement.Get(), 0) != 0;
+}
+
+bool SqliteAuthStorage::SetUserDisabled(std::int64_t userId, bool disabled)
+{
+    bool updated = true;
+    RunTransaction([&] {
+        if (disabled)
+        {
+            Statement target(database_, "SELECT auth FROM users WHERE id=?1");
+            target.BindInt64(1, userId);
+            if (!target.StepRow())
+            {
+                updated = false;
+                return;
+            }
+            const auto permissions = sqlite3_column_int(target.Get(), 0);
+            if ((permissions & static_cast<std::int32_t>(auth::Permission::Admin)) != 0)
+            {
+                Statement administrators(
+                    database_,
+                    "SELECT COUNT(*) FROM users u LEFT JOIN relay_user_status s "
+                    "ON s.user_id=u.id WHERE (u.auth & ?1)!=0 AND COALESCE(s.disabled, 0)=0");
+                administrators.BindInt64(
+                    1, static_cast<std::int32_t>(auth::Permission::Admin));
+                administrators.StepRow();
+                if (sqlite3_column_int64(administrators.Get(), 0) <= 1)
+                {
+                    updated = false;
+                    return;
+                }
+            }
+        }
+        Statement statement(database_,
+                            "INSERT INTO relay_user_status(user_id, disabled) VALUES(?1, ?2) "
+                            "ON CONFLICT(user_id) DO UPDATE SET disabled=excluded.disabled");
+        statement.BindInt64(1, userId);
+        statement.BindInt64(2, disabled ? 1 : 0);
+        statement.StepDone();
+    });
+    return updated;
+}
+
+void SqliteAuthStorage::ExpireLogin(const std::string& loginCode, const std::string& deviceName)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement statement(database_, "DELETE FROM logins WHERE login_code=?1 AND device_name=?2");
+    statement.BindText(1, loginCode);
+    statement.BindText(2, deviceName);
+    statement.StepDone();
+}
+
+std::vector<RelayLoginSummary> SqliteAuthStorage::GetLoginSummaries(std::int64_t userId)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement statement(database_,
+                        "SELECT device_name, client_kind, login_time, last_login_time, "
+                        "expired_time, login_district FROM logins WHERE user_id=?1 "
+                        "ORDER BY last_login_time DESC LIMIT 100");
+    statement.BindInt64(1, userId);
+    std::vector<RelayLoginSummary> sessions;
+    while (statement.StepRow())
+    {
+        sessions.push_back(ReadLoginSummary(statement.Get()));
+    }
+    return sessions;
+}
+
+void SqliteAuthStorage::AppendAuditLog(
+    std::int64_t actorUserId, const std::string& action, std::int64_t targetUserId,
+    const std::string& details)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement statement(database_,
+                        "INSERT INTO relay_audit_logs(actor_user_id, action, target_user_id, details) "
+                        "VALUES(?1, ?2, ?3, ?4)");
+    statement.BindInt64(1, actorUserId);
+    statement.BindText(2, action.substr(0, 80));
+    statement.BindInt64(3, targetUserId);
+    statement.BindText(4, details.substr(0, 512));
+    statement.StepDone();
+    sqlite3_exec(database_,
+                 "DELETE FROM relay_audit_logs WHERE id <= "
+                 "COALESCE((SELECT MAX(id)-5000 FROM relay_audit_logs), 0)",
+                 nullptr, nullptr, nullptr);
+}
+
+std::vector<RelayAuditLog> SqliteAuthStorage::GetAuditLogs(std::size_t limit)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    Statement statement(database_,
+                        "SELECT id, created_at, actor_user_id, action, target_user_id, details "
+                        "FROM relay_audit_logs ORDER BY id DESC LIMIT ?1");
+    statement.BindInt64(1, static_cast<std::int64_t>(std::min<std::size_t>(limit, 500)));
+    std::vector<RelayAuditLog> entries;
+    while (statement.StepRow())
+    {
+        entries.push_back(ReadAuditLog(statement.Get()));
+    }
+    return entries;
 }

@@ -16,7 +16,8 @@ foreach ($name in @(
     'README.md', 'TESTING.md', 'direct-transport.md',
     'deploy/start-orca.ps1', 'deploy/register-local.ps1',
     'deploy/nginx-relay-websocket-location.conf',
-    'deploy/install-nginx-server2012.bat', 'deploy/enable-nginx-ip-https-server2012.bat'
+    'deploy/install-nginx-server2012.bat', 'deploy/enable-nginx-ip-https-server2012.bat',
+    'deploy/repair-orca-https-server2012.bat'
 )) {
     $sources[$name] = (Get-Item -LiteralPath (Join-Path $ServerDir $name)).FullName
 }
@@ -33,7 +34,7 @@ foreach ($name in $tools.Keys) {
 }
 $copies = [ordered]@{
     'orca-windows-setup.exe' = (Get-Item -LiteralPath $WindowsSetup).FullName
-    'Orca-android-arm64-v8a.apk' = (Get-Item -LiteralPath $AndroidApk).FullName
+    'Orca-P2P-android-arm64-v8a.apk' = (Get-Item -LiteralPath $AndroidApk).FullName
     'TESTING.md' = $sources['TESTING.md']
 }
 $output = (New-Item -ItemType Directory -Path $Destination).FullName

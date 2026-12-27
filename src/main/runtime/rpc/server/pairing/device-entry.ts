@@ -21,6 +21,7 @@ export type PairedDeviceAccountLookup = (
 export type AccountPhone = { accountId: string; sessionId: string; phoneKey: string }
 
 export type DeviceEntry = {
+  directGrant?: string
   deviceId: string
   name: string
   // Legacy plaintext bearer read from older orca-devices.json files; never written back to disk.
@@ -86,6 +87,7 @@ export type DeviceEntry = {
 }
 
 export type PendingOfferOptions = {
+  directGrant?: string
   // Desktop UI only; absent keeps headless offers valid until scanned.
   offerTtlMs?: number
   createdByDeviceId?: string

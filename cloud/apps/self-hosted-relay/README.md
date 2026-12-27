@@ -23,12 +23,23 @@ cmake --install out/self-hosted-relay --config Release --prefix dist/self-hosted
 在仓库根目录准备好上述服务端安装目录、Windows x64 安装包、Android arm64 APK，以及 `nginx-1.31.6.zip` 和 `simple-acme.v2.4.0.2350.win-x64.trimmed.zip` 两个原始工具包。按实际路径运行：
 
 ```powershell
+$env:ORCA_ANDROID_P2P_TEST = "1"
+Push-Location mobile
+pnpm exec expo prebuild --clean --platform android --no-install
+Push-Location android
+.\gradlew.bat assembleRelease
+Pop-Location
+Pop-Location
+Remove-Item Env:ORCA_ANDROID_P2P_TEST
+
 .\cloud\apps\self-hosted-relay\tools\package-test-kit.ps1 `
   -ServerDir dist/self-hosted-relay -ToolsDir out/offline-tools `
   -WindowsSetup dist/p2p-installer/orca-windows-setup.exe `
   -AndroidApk mobile/android/app/build/outputs/apk/release/app-release.apk `
   -Destination "dist/Orca-P2P-test-$(git rev-parse --short HEAD)"
 ```
+
+该构建通过 `ORCA_ANDROID_P2P_TEST=1` 使用独立的 `dev.orca.p2p` 包名和 `Orca P2P` 桌面名称，可与正式版并装；它不包含正式版 Firebase 配置，因此不提供 Firebase 推送通知。正式 Android 发布不设置此环境变量，仍使用 `dev.orca.app`。
 
 输出目录必须不存在。脚本核对工具包 SHA-256，仅按白名单封装服务端并解压逐项比对，另提供客户端、验收指南和 `SHA256SUMS.txt`。不要把运行过的 `server` 目录重新压缩分发，其中可能含有本地账号数据。
 
@@ -46,9 +57,22 @@ $env:ORCA_RELAY_WS_BIND = "127.0.0.1"
 
 首次启动会生成 `data/relay-secrets.json`，账号和配对关系保存在 `data/relay.sqlite3`。这两个文件需要一起备份；不能删除或重建 secrets 文件，否则已有密码将无法验证。SQLite 首位注册用户按 DiffTool 认证模块规则获得管理员权限，因此应先在 loopback 下创建管理员，再开放任何公网入口。
 
+管理后台内置在服务端 EXE 中。打开 `http://127.0.0.1:8080/admin`，点击「注册账号」，填写用户名、邮箱、手机号和两次密码。全新库的首个账号自动获得管理员权限并进入后台，后续注册的普通账号只能登录电脑端、手机端。已在客户端或本地脚本注册的首位用户直接登录即可，无需重复注册。公网访问必须通过 HTTPS。
+
+管理员登录后可点「新增用户」创建普通账号，不会切换当前管理员，审计日志记录操作人。后台还支持用户资料修改、账号停用/启用、密码重置、客户端登录记录、已认证信令/P2P 状态和最近 5000 条审计事件（页面显示最新 200 条）。
+
 ## API
 
 - `GET /`、`GET /health`：服务健康状态，返回 `transport: "direct-only"` 和 `serverDataRelay: false`；根路径兼容 DiffTool 的 Nginx IP HTTPS 部署检查。
+- `GET /admin`：内置注册和管理员登录页面。
+- `POST /v1/admin/login`、`POST /v1/admin/logout`：管理员会话登录/退出；所有其他 `/v1/admin/*` API 仅允许有效管理员调用。
+- `GET /v1/admin/users`：用户资料、停用状态和客户端登录记录。
+- `POST /v1/admin/users`：管理员创建普通账号，参数同自助注册，由服务端记录操作人。
+- `GET /v1/admin/connections`：当前主机/查看端信令状态；仅双方通过设备级 E2EE 认证后显示 P2P 直连已建立。信令在线不代表会话直连成功。
+- `GET /v1/admin/logs?limit=200`：最近审计日志，最多返回 500 条。
+- `PATCH /v1/admin/users/{id}`：修改用户名、邮箱和手机号。
+- `PATCH /v1/admin/users/{id}/disabled`：停用/启用账号；停用会撤销登录并断开该账号连接，不能停用最后一个有效管理员。
+- `POST /v1/admin/users/{id}/password`：重置密码并撤销该用户现有登录。
 - `GET /v1/config`：返回客户端密码盐和公开服务地址。
 - `POST /v1/auth/register`：注册 `{username,email,phone,passwordHash}`。
 - `POST /v1/auth/login`：登录 `{loginName,passwordHash,deviceName,clientKind,remember}`。

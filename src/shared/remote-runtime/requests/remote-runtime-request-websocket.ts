@@ -2,7 +2,10 @@ import WebSocket from 'ws'
 import { dialRuntimeSocket } from '../self-hosted/desktop-direct-socket'
 import type { PairedRuntimeConnection } from '../pairing/paired-runtime-connection'
 import type { PairedE2EEClientHandshake } from '../e2ee/paired-e2ee-client-handshake'
-import { createRemoteRuntimeClientHandshake } from '../remote-runtime-client-framing'
+import {
+  createRemoteRuntimeClientHandshake,
+  type RemoteRuntimeClientHandshake
+} from '../remote-runtime-client-framing'
 import { RemoteRuntimeClientError } from '../remote-runtime-client-error'
 import {
   remoteRuntimeConnectFailureMessage,
@@ -99,7 +102,7 @@ function createSocket(
   if (relayOnly) {
     return { ok: false, error: relayOnly }
   }
-  let handshake: PairedE2EEClientHandshake
+  let handshake: RemoteRuntimeClientHandshake
   try {
     handshake = createRemoteRuntimeClientHandshake(connection.hostPublicKeyB64)
   } catch (error) {
@@ -121,7 +124,8 @@ function createSocket(
         remoteRuntimeConnectOptions(
           { maxPayload: REMOTE_RUNTIME_MAX_WEBSOCKET_FRAME_BYTES },
           connectTimeoutMs
-        )
+        ),
+        handshake
       ),
       handshake
     }

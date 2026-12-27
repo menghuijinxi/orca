@@ -68,6 +68,7 @@ function framingPolicyFor(
 }
 
 export type RemoteRuntimeClientHandshake = PairedE2EEClientHandshake & {
+  onAuthenticated?: () => void
   /**
    * How this dial's failure relates to v2: `older-host` (an unproven host refused v2 the way older
    * hosts do; the redial uses legacy), `latched-host` (a host that took v2 before refused it), or null.
@@ -115,7 +116,7 @@ export function createRemoteRuntimeClientHandshake(
   })
   let readyAccepted = false
   let authShapeRefused = false
-  return {
+  const client: RemoteRuntimeClientHandshake = {
     ...handshake,
     observeStatusResult: (result) =>
       observeRemoteRuntimeHostStatusCapabilities(hostPublicKeyB64, result),
@@ -126,9 +127,12 @@ export function createRemoteRuntimeClientHandshake(
     },
     classifyAuthReply: (plaintext) => {
       const reply = handshake.classifyAuthReply(plaintext)
-      if (handshake.framing === 'v2' && reply.kind === 'authenticated') {
-        // Why here: only an authenticated reply proves the pinned host speaks v2.
-        policy.noteV2Authenticated()
+      if (reply.kind === 'authenticated') {
+        if (handshake.framing === 'v2') {
+          // Why here: only an authenticated reply proves the pinned host speaks v2.
+          policy.noteV2Authenticated()
+        }
+        client.onAuthenticated?.()
       }
       // Hosts that predate capabilities on v2 token auth answer bad_auth.
       authShapeRefused ||= reply.kind === 'rejected' && reply.errorCode === 'bad_auth'
@@ -155,6 +159,7 @@ export function createRemoteRuntimeClientHandshake(
       return policy.framingForNextDial() === 'legacy' ? 'older-host' : null
     }
   }
+  return client
 }
 
 type FramingDial<TResult> = {

@@ -18,7 +18,11 @@ export function createMobileDeviceAuthResolvers(
         return null
       }
       const device = stores.registry.validateToken(token)
-      if (!device) {
+      if (
+        !device ||
+        (device.directGrant &&
+          (metadata.transport !== 'direct' || device.directGrant !== metadata.directGrant))
+      ) {
         return null
       }
       // Outer relay authorization cannot choose Orca identity; E2EE resolves the device before readiness.

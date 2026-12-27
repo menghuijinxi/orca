@@ -3,21 +3,27 @@ import type {
   DirectAccountRequest,
   DirectAccountStatus
 } from '../../../../../../shared/remote-runtime/self-hosted/desktop-contract'
+import { SELF_HOSTED_RELAY_DEFAULT_HTTP_URL } from '../../../../../../shared/remote-runtime/self-hosted/account-api'
 import { Button } from '../../../ui/button'
 import { Input } from '../../../ui/input'
 
-export function DirectAccountSection(): React.JSX.Element | null {
+export function DirectAccountSection({
+  onChanged
+}: {
+  onChanged?: () => void
+}): React.JSX.Element | null {
   const invoke = window.api.runtimeEnvironments.directAccount
   const [status, setStatus] = useState<DirectAccountStatus>()
   const [register, setRegister] = useState(false)
-  const [server, setServer] = useState('')
+  const [server, setServer] = useState(SELF_HOSTED_RELAY_DEFAULT_HTTP_URL)
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [grant, setGrant] = useState('')
-  const [viewer, setViewer] = useState('')
+  const [inviteUrl, setInviteUrl] = useState('')
+  const [qr, setQr] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -27,7 +33,7 @@ export function DirectAccountSection(): React.JSX.Element | null {
     }
     let active = true
     const refresh = (): void => {
-      void invoke({ action: 'status' })
+      void invoke({ action: 'devices' })
         .then((next) => {
           if (active) {
             setStatus(next)
@@ -47,6 +53,26 @@ export function DirectAccountSection(): React.JSX.Element | null {
     }
   }, [invoke, busy])
   useEffect(() => {
+    if (!inviteUrl) {
+      setQr('')
+      return
+    }
+    let active = true
+    void import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(inviteUrl, { width: 224, margin: 1, errorCorrectionLevel: 'M' })
+      )
+      .then((data) => {
+        if (active) {
+          setQr(data)
+        }
+      })
+      .catch(() => setQr(''))
+    return () => {
+      active = false
+    }
+  }, [inviteUrl])
+  useEffect(() => {
     if (!grant) {
       return
     }
@@ -64,13 +90,14 @@ export function DirectAccountSection(): React.JSX.Element | null {
       const next = await invoke(request)
       setStatus(next)
       setPassword('')
-      setCode('')
       setGrant(next.code ?? '')
-      if (request.action === 'redeem') {
-        setNotice('已获得访问权限，请在下方添加服务器并粘贴对方的设备配对链接。')
+      setInviteUrl(next.inviteUrl ?? '')
+      if (request.action === 'connect' || request.action === 'redeem') {
+        setCode('')
+        onChanged?.()
+        setNotice('已建立直连授权，电脑已添加到远程列表。')
       } else if (request.action === 'revoke') {
-        setViewer('')
-        setNotice('已撤销该用户的访问权限。')
+        setNotice('已撤销该设备访问权限。')
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '操作失败')
@@ -117,21 +144,53 @@ export function DirectAccountSection(): React.JSX.Element | null {
               disabled={busy || status.state !== 'connected'}
               onClick={() => void run({ action: 'create' })}
             >
-              生成一次性授权码
+              生成 5 分钟配对码
             </Button>
-            {grant && (
-              <span>
-                <code className="select-all break-all">{grant}</code>（5 分钟有效）
-              </span>
-            )}
+            {grant && <code className="select-all break-all">{grant}（5 分钟有效）</code>}
+          </div>
+          {qr && (
+            <img className="h-56 w-56 rounded bg-white p-2" src={qr} alt="Orca P2P 配对二维码" />
+          )}
+          <div className="space-y-1">
+            {status.hosts?.map((host) => (
+              <div
+                key={host.hostId}
+                className="flex items-center justify-between gap-2 rounded border border-border p-2"
+              >
+                <span>{host.deviceName}</span>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void run({ action: 'connect', hostId: host.hostId })}
+                >
+                  直连并添加
+                </Button>
+              </div>
+            ))}
+            {status.guests?.map((guest) => (
+              <div
+                key={guest.proof}
+                className="flex items-center justify-between gap-2 rounded border border-border p-2"
+              >
+                <span>{guest.deviceName}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run({ action: 'revoke', proof: guest.proof })}
+                >
+                  撤销
+                </Button>
+              </div>
+            ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            同账号直接配对设备。不同账号先兑换授权码，再用下方的分享功能生成设备配对链接或用手机扫码。
+            同账号在线电脑直接连接。不同账号在手机扫码或输入配对码；不需要 Orca 账号。
           </p>
           <div className="flex gap-2">
             <Input
               aria-label="对方的授权码"
-              placeholder="对方的一次性授权码"
+              placeholder="电脑或手机生成的 Orca P2P 配对码 / 二维码文本"
               value={code}
               onChange={(event) => setCode(event.target.value)}
             />
@@ -140,22 +199,7 @@ export function DirectAccountSection(): React.JSX.Element | null {
               disabled={busy || !code.trim()}
               onClick={() => void run({ action: 'redeem', code })}
             >
-              兑换授权码
-            </Button>
-          </div>
-          <div className="flex gap-2">
-            <Input
-              aria-label="撤销用户 ID"
-              placeholder="要撤销的用户 ID"
-              value={viewer}
-              onChange={(event) => setViewer(event.target.value)}
-            />
-            <Button
-              variant="outline"
-              disabled={busy || !viewer.trim()}
-              onClick={() => void run({ action: 'revoke', viewerUserId: Number(viewer) })}
-            >
-              撤销访问
+              连接并添加电脑
             </Button>
           </div>
         </>
@@ -232,6 +276,28 @@ export function DirectAccountSection(): React.JSX.Element | null {
             </Button>
           </div>
         </form>
+      )}
+      {!status?.server && (
+        <div className="space-y-2 rounded border border-border p-3">
+          <p className="text-xs text-muted-foreground">
+            也可以直接输入电脑生成的配对码；不需要登录账号。
+          </p>
+          <div className="flex gap-2">
+            <Input
+              aria-label="Orca P2P 配对码"
+              placeholder="24 位配对码或 orca-p2p://pair 二维码文本"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
+            <Button
+              variant="outline"
+              disabled={busy || !code.trim()}
+              onClick={() => void run({ action: 'redeem', code })}
+            >
+              连接电脑
+            </Button>
+          </div>
+        </div>
       )}
       {notice && <p role="status">{notice}</p>}
       {(error || status?.error) && (

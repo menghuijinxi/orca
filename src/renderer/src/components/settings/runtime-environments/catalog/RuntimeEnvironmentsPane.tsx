@@ -200,7 +200,7 @@ export function RuntimeEnvironmentsPane({
       keywords={searchEntry.keywords}
       className="max-w-none space-y-6"
     >
-      <DirectAccountSection />
+      <DirectAccountSection onChanged={() => void loadEnvironments()} />
       {canGeneratePairingUrl ? (
         <RuntimeShareComputerSection
           isDefault={activeValue === LOCAL_RUNTIME_VALUE && environments.length > 0}

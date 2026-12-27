@@ -24,10 +24,7 @@ import {
 } from './remote-runtime-prepared-request-admission'
 import { readSealedFrame } from '../remote-runtime-sealed-frame'
 import { RemoteRuntimeRequestResponseRouter } from './remote-runtime-request-response-router'
-import {
-  prepareRuntimeSocketRequest,
-  prepareCurrentRuntimeRequest
-} from './remote-runtime-request-preparation'
+import * as runtimeRequestPreparation from './remote-runtime-request-preparation'
 import type {
   RuntimeRequestPreparation,
   RuntimeRequestGuard,
@@ -65,7 +62,7 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
     )
   }
   const { requestId, statusRequestId, serializedStatusRequest, prepare, pendingRequest } =
-    prepareRuntimeSocketRequest(
+    runtimeRequestPreparation.prepareRuntimeSocketRequest(
       connection,
       method,
       params,
@@ -182,7 +179,7 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
             releaseRemoteRuntimePreparedRequest(pendingRequest)
             pendingRequest.preparedRequest = prepare(selectedParams)
           }
-          await prepareCurrentRuntimeRequest({
+          await runtimeRequestPreparation.prepareCurrentRuntimeRequest({
             connection,
             guard: prepareGuard,
             current: () => !settled && !signal?.aborted && ws?.readyState === WebSocket.OPEN,
@@ -238,7 +235,8 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
         try {
           ws = dialRuntimeSocket(
             connection,
-            remoteRuntimeConnectOptions({ maxPayload: REMOTE_RUNTIME_MAX_WEBSOCKET_FRAME_BYTES })
+            remoteRuntimeConnectOptions({ maxPayload: REMOTE_RUNTIME_MAX_WEBSOCKET_FRAME_BYTES }),
+            handshake
           )
         } catch (error) {
           const message = errorMessage(error)
@@ -253,7 +251,7 @@ export async function sendRemoteRuntimeRequestOnOwnSocket<TResult>(
       }
       if (prepareGuard) {
         const prepareDial = (): Promise<void> =>
-          prepareCurrentRuntimeRequest({
+          runtimeRequestPreparation.prepareCurrentRuntimeRequest({
             connection,
             guard: prepareGuard,
             current: () => !settled && !signal?.aborted,

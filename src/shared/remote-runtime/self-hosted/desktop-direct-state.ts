@@ -1,5 +1,6 @@
 import type { DirectAccountStatus } from './desktop-contract'
 import { serverOrigin } from './account-api'
+import { inviteProof, type GuestAccess } from './direct-access'
 
 export type DesktopDirectAccount = {
   websocketUrl: string
@@ -24,12 +25,33 @@ let required = Boolean(loginCode || websocketUrl)
 const listeners = new Set<() => void>()
 const sockets = new Set<{ terminate(): void }>()
 const stats = { hostId: '', state: 'offline', sent: 0, received: 0, error: '' }
+let invitation: { proof: string; expiresAt: number } | null = null
 
 export function trustedSignalOrigin(url: string): string {
   return serverOrigin(url, 'ws')
 }
 
 export const desktopDirect = {
+  guests: [] as GuestAccess[],
+  invite(proof: string) {
+    invitation = { proof, expiresAt: Date.now() + 300_000 }
+  },
+  revoke(proof: string) {
+    if (invitation?.proof === proof) {
+      invitation = null
+    }
+  },
+  consumeInvite(grant: string, code: string) {
+    if (
+      !invitation ||
+      invitation.expiresAt < Date.now() ||
+      grant !== `guest:${invitation.proof}` ||
+      invitation.proof !== inviteProof(code)
+    ) {
+      throw new Error('配对码无效或已被使用')
+    }
+    invitation = null
+  },
   status(): DirectAccountStatus {
     return {
       ...stats,
@@ -41,6 +63,7 @@ export const desktopDirect = {
   account: () => account,
   required: () => required,
   set(next: DesktopDirectAccount | null) {
+    invitation = null
     required = true
     account = next
     stats.error = ''
