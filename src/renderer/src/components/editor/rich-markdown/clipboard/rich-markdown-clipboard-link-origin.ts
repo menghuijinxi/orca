@@ -1,6 +1,6 @@
 import { Extension, type Editor } from '@tiptap/core'
 import { DOMSerializer } from '@tiptap/pm/model'
-import { Plugin } from '@tiptap/pm/state'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import {
   readRichMarkdownImageRuntimeContext,
@@ -15,6 +15,7 @@ import {
 const LINK_ORIGIN_ATTRIBUTE = 'data-orca-link-clipboard-origin'
 const MAX_ORIGINS = 16
 const MAX_LINKS_PER_ORIGIN = 256
+const richMarkdownClipboardLinkOriginKey = new PluginKey('richMarkdownClipboardLinkOrigin')
 
 type ClipboardDocument = {
   filePath: string
@@ -139,6 +140,7 @@ export const RichMarkdownClipboardLinkOrigin = Extension.create({
     }
     return [
       new Plugin({
+        key: richMarkdownClipboardLinkOriginKey,
         props: {
           transformPastedHTML: (html) => rebaseClipboardLinks(html, editor),
           // Why: ProseMirror calls transformCopied before serializing, so each copy gets a fresh origin.

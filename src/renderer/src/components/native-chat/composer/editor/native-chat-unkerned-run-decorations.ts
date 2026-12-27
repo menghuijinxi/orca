@@ -159,7 +159,7 @@ export const NativeChatUnkernedRunDecorations = Extension.create({
           return {}
         },
         props: {
-          decorations: (state) => key.getState(state)?.set,
+          decorations: (state) => key.getState(state)?.set ?? DecorationSet.empty,
           handleDOMEvents: {
             compositionend: (view) => {
               requestPendingRescan(view)

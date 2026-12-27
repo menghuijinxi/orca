@@ -1,5 +1,7 @@
 import { Extension } from '@tiptap/core'
-import { Plugin } from '@tiptap/pm/state'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+
+const nativeChatHardBreakParagraphsKey = new PluginKey('nativeChatHardBreakParagraphs')
 
 // Why: a hard break keeps lines in one paragraph, which Tiptap's line keys and triple-click treat as one line; Shift+Enter, Alt+Enter, dropped <br> and adopted drafts get one paragraph per line like paste.
 export const NativeChatHardBreakParagraphs = Extension.create({
@@ -11,6 +13,7 @@ export const NativeChatHardBreakParagraphs = Extension.create({
   addProseMirrorPlugins() {
     return [
       new Plugin({
+        key: nativeChatHardBreakParagraphsKey,
         appendTransaction: (transactions, _oldState, state) => {
           if (!transactions.some((transaction) => transaction.docChanged)) {
             return null

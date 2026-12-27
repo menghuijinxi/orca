@@ -6,7 +6,13 @@ import {
   type JSONContent
 } from '@tiptap/react'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { Plugin, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import {
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type EditorState,
+  type Transaction
+} from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { NativeChatSideChatPill } from './NativeChatSideChatPill'
 
@@ -15,6 +21,7 @@ export const SIDE_CHAT_NODE = 'nativeChatSideChat'
 const LEADING_COMMAND = /^\/(?:btw|side) /i
 // The pill only means "side chat" where the whole draft parses as one: first, in the first line.
 const PILL_POSITION = 1
+const sideChatPluginKey = new PluginKey('nativeChatSideChat')
 
 type SideChatStorage = { enabled: boolean }
 
@@ -165,6 +172,7 @@ export const NativeChatSideChat = Node.create<{ placeholder: () => string }, Sid
     const { placeholder } = this.options
     return [
       new Plugin({
+        key: sideChatPluginKey,
         // A pill stays only first in the draft and only while Send opens it as a side chat: text
         // typed or dropped before it, and undo or redo after side chat went away, return it to text.
         appendTransaction: (transactions, _old, state) =>
@@ -177,7 +185,7 @@ export const NativeChatSideChat = Node.create<{ placeholder: () => string }, Sid
             storage.enabled && pillAlone(state) ? { 'aria-placeholder': placeholder() } : {},
           decorations: (state) => {
             if (!storage.enabled || !pillAlone(state)) {
-              return null
+              return DecorationSet.empty
             }
             const { doc } = state
             const text = placeholder()

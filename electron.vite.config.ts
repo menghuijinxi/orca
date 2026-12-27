@@ -1,4 +1,5 @@
 import { markdownParserAliases } from './config/build-plugins/markdown-parser-exports'
+import { editorDedupe } from './config/build-plugins/editor-dedupe'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig, type UserConfig } from 'electron-vite'
@@ -266,6 +267,7 @@ export const electronViteConfig: UserConfig = {
       ...DARK_BUILD_DEFINES
     },
     resolve: {
+      dedupe: editorDedupe,
       alias: {
         ...markdownParserAliases,
         '@renderer': resolve('src/renderer/src'),

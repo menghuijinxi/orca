@@ -168,7 +168,7 @@ export const NativeChatComposerMarkdown = Extension.create({
           }
         },
         props: {
-          decorations: (state) => stylingKey.getState(state)?.styles,
+          decorations: (state) => stylingKey.getState(state)?.styles ?? DecorationSet.empty,
           handleDOMEvents: {
             focus: (target) => setFocused(target, true),
             blur: (target) => setFocused(target, false),

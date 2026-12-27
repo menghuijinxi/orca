@@ -181,7 +181,7 @@ function createRichMarkdownHighlightPlugin({
       return { destroy: unsubscribe }
     },
     props: {
-      decorations: (state) => key.getState(state)
+      decorations: (state) => key.getState(state) ?? DecorationSet.empty
     }
   })
 }

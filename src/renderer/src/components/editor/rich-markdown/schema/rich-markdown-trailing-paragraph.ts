@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 
 const trailingParagraph = new PluginKey<ProseMirrorNode | null>('richMarkdownTrailingParagraph')
+let wrappedPluginKeySequence = 0
 
 // The click target below a final quote/list is UI scaffolding until the user edits it.
 export const RichMarkdownTrailingParagraph = TrailingNode.extend({
@@ -15,6 +16,9 @@ export const RichMarkdownTrailingParagraph = TrailingNode.extend({
       }
       return new Plugin({
         ...plugin.spec,
+        key:
+          plugin.spec.key ??
+          new PluginKey(`richMarkdownTrailingParagraphWrapped${++wrappedPluginKeySequence}`),
         appendTransaction(transactions, oldState, state) {
           const transaction = append.call(plugin, transactions, oldState, state)
           if (transaction) {

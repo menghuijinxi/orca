@@ -293,7 +293,7 @@ export function createMarkdownDocLink(transport: RichMarkdownSourceTransport) {
           },
           props: {
             decorations(state) {
-              return docLinkInlinePreviewKey.getState(state)
+              return docLinkInlinePreviewKey.getState(state) ?? DecorationSet.empty
             }
           }
         })

@@ -1,6 +1,14 @@
 import { Extension } from '@tiptap/core'
-import { Plugin, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import {
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type EditorState,
+  type Transaction
+} from '@tiptap/pm/state'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
+
+const nativeChatImeCommitSelectionKey = new PluginKey('nativeChatImeCommitSelection')
 
 // Why: Gureum commits on Enter with the syllable still selected, then passes that Enter on; every Enter path would replace it.
 export const NativeChatImeCommitSelection = Extension.create({
@@ -30,6 +38,7 @@ export const NativeChatImeCommitSelection = Extension.create({
     }
     return [
       new Plugin({
+        key: nativeChatImeCommitSelectionKey,
         // A selection read from the DOM after the commit is collapsed as it enters the state.
         appendTransaction: (_transactions, _oldState, state) => collapse(state),
         props: {

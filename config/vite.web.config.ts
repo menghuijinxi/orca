@@ -1,4 +1,5 @@
 import { markdownParserAliases } from './build-plugins/markdown-parser-exports.ts'
+import { editorDedupe } from './build-plugins/editor-dedupe.ts'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
@@ -53,6 +54,7 @@ export default defineConfig({
     ...darkBuildDefines()
   },
   resolve: {
+    dedupe: editorDedupe,
     alias: {
       ...markdownParserAliases,
       '@renderer': resolve('src/renderer/src'),
