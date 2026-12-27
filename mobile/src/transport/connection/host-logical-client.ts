@@ -38,17 +38,16 @@ export function openHostLogicalClient(
   } catch {
     selfHostedEndpoint = false
   }
-  const directUnavailable =
-    Platform.OS !== 'web' &&
-    selfHostedEndpoint &&
-    (!relayAccount ||
-      relayAccount.state !== 'ready' ||
-      !resolveDirectAccess(
-        host.endpoint,
-        host.publicKeyB64,
-        relayAccount.account,
-        relayAccount.guests
-      ))
+  const directAccess =
+    selfHostedEndpoint && (relayAccount?.state === 'ready' || relayAccount?.state === 'signed-out')
+      ? resolveDirectAccess(
+          host.endpoint,
+          host.publicKeyB64,
+          selfHostedAccount,
+          relayAccount.guests
+        )
+      : null
+  const directUnavailable = selfHostedEndpoint && !directAccess
   // Keep app-visible RPC/subscription identity stable while replacing physical sockets.
   // Web runs no relay supervisor, so it must keep dialing whatever endpoint it has.
   const logical = createStableLogicalRpcClient(
@@ -58,18 +57,8 @@ export function openHostLogicalClient(
           onLog,
           hostId: host.id,
           previouslyConnected: options?.previouslyConnected,
-          ...(selfHostedEndpoint
-            ? {
-                createSocket: directSocketFactory(
-                  resolveDirectAccess(
-                    host.endpoint,
-                    host.publicKeyB64,
-                    selfHostedAccount,
-                    relayAccount?.guests ?? []
-                  )!,
-                  host.publicKeyB64
-                )
-              }
+          ...(directAccess
+            ? { createSocket: directSocketFactory(directAccess, host.publicKeyB64) }
             : {}),
           prepareDeviceKeyAuth:
             Platform.OS === 'web'
@@ -92,10 +81,9 @@ export function openHostLogicalClient(
     selfHostedEndpoint || host.relay !== undefined || isTailscaleEndpoint(host.endpoint)
   )
   setHostUsesRelay(host.id, !selfHostedEndpoint && host.relay !== undefined)
-  const endpointLifecycle =
-    selfHostedEndpoint || directUnavailable
-      ? null
-      : startMobileEndpointLifecycle(logical, host, onLog)
+  const endpointLifecycle = selfHostedEndpoint
+    ? null
+    : startMobileEndpointLifecycle(logical, host, onLog)
   let wasBackgrounded = AppState.currentState === 'background'
   endpointLifecycle?.setForeground(AppState.currentState === 'active', false)
   const appStateSubscription = endpointLifecycle

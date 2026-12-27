@@ -131,7 +131,7 @@ export class SelfHostedRelayHost {
       this.options.onState?.('failed', 'invalid_signal')
       return
     }
-    if (signal.type === 'keepalive') {
+    if (signal.type === 'keepalive' || signal.type === 'direct-ready') {
       return
     }
     const session = this.sessions.get(signal.sessionId)
