@@ -6,6 +6,7 @@ import {
 } from '../../../src/shared/remote-runtime/pairing/device-key-capability'
 import { errorMessage } from '../../../src/shared/errors/error-message'
 import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
+import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-request-port'
 import {
   activateHostDeviceKey,
   getOrCreatePendingHostDeviceKey,
@@ -18,13 +19,14 @@ import {
   type MobileDeviceKeyPair
 } from '../host-credentials/mobile-device-key'
 import { resolveMobileDeviceLabel } from '../host-credentials/mobile-device-label'
+import { PAIRING_FINALIZATION_RPC_TIMEOUT_MS } from './pairing-finalization-rpc-timeout'
 
 export type RegisteredMobileDeviceKey = MobileDeviceKeyPair & {
   deviceId: string
 }
 
 type RegistrationClient = {
-  sendRequest(method: string, params?: unknown): Promise<RpcResponse>
+  sendRequest(method: string, params?: unknown, options?: SendRequestOptions): Promise<RpcResponse>
   getTranscriptHashB64?: () => string | null
   isDeviceKeyAuthenticated?: () => boolean
 }
@@ -62,11 +64,15 @@ async function submitDeviceKeyRegistration(args: {
       'register',
       transcriptHashB64
     )
-    const response = await args.client.sendRequest(REGISTER_DEVICE_KEY_METHOD, {
-      devicePublicKeyB64: args.keyPair.publicKeyB64,
-      deviceProofB64,
-      deviceLabel: args.deviceLabel ?? resolveMobileDeviceLabel()
-    })
+    const response = await args.client.sendRequest(
+      REGISTER_DEVICE_KEY_METHOD,
+      {
+        devicePublicKeyB64: args.keyPair.publicKeyB64,
+        deviceProofB64,
+        deviceLabel: args.deviceLabel ?? resolveMobileDeviceLabel()
+      },
+      { timeoutMs: PAIRING_FINALIZATION_RPC_TIMEOUT_MS, budgetSpansConnect: true }
+    )
     if (!response.ok) {
       args.log?.(
         'warn',

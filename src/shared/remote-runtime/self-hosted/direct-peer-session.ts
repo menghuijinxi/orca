@@ -1,8 +1,9 @@
 import { frameDirectChannel } from './framed-data-channel'
 
 export const SELF_HOSTED_DIRECT_DATA_CHANNEL_LABEL = 'orca-remote-v2'
+export const SELF_HOSTED_DESKTOP_STUN_URL = 'stun:stun.cloudflare.com:3478'
 export const SELF_HOSTED_ICE_SERVERS = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: SELF_HOSTED_DESKTOP_STUN_URL },
   { urls: 'stun:stun.l.google.com:19302' }
 ]
 

@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import type { WebSocket } from 'ws'
 import type { MobileSocketPayload, MobileSocketTransport } from './mobile-socket-transport'
 import type { SelfHostedDataChannel } from '../../../../shared/remote-runtime/self-hosted/direct-peer-session'
@@ -100,12 +101,15 @@ export class SelfHostedDataChannelTransport implements MobileSocketTransport {
   }
 }
 
-class SelfHostedDataChannelSocket {
+class SelfHostedDataChannelSocket extends EventEmitter {
   readonly OPEN = 1
   readonly CLOSED = 3
   readyState = this.OPEN
+  private closeEmitted = false
 
-  constructor(private readonly channel: SelfHostedDataChannel) {}
+  constructor(private readonly channel: SelfHostedDataChannel) {
+    super()
+  }
 
   get bufferedAmount(): number {
     return this.channel.bufferedAmount
@@ -123,6 +127,7 @@ class SelfHostedDataChannelSocket {
       return
     }
     this.readyState = this.CLOSED
+    this.emitClose()
     this.channel.close()
   }
 
@@ -132,6 +137,15 @@ class SelfHostedDataChannelSocket {
 
   markClosed(): void {
     this.readyState = this.CLOSED
+    this.emitClose()
+  }
+
+  private emitClose(): void {
+    if (this.closeEmitted) {
+      return
+    }
+    this.closeEmitted = true
+    this.emit('close')
   }
 }
 

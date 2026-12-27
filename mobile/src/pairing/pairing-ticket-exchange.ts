@@ -11,6 +11,7 @@ import type { MobileRelayPairingJournal } from './mobile-relay-pairing-journal'
 import type { PairingRelayLogger } from '../diagnostics/connection/pairing-relay-log'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../transport/rpc/rpc-operation-result-reader'
+import { PAIRING_FINALIZATION_RPC_TIMEOUT_MS } from './pairing-finalization-rpc-timeout'
 
 export const pairingTicketExchange = bindDeferredRpcOperation(
   defineRpcOperation({
@@ -44,7 +45,11 @@ export async function exchangePairingTicket(args: {
   const deviceToken = toHex((args.randomBytes ?? randomSecureBytes)(24))
   try {
     pairingTicketExchange.interpret(
-      await pairingTicketExchange.request(args.client, { deviceToken })
+      await pairingTicketExchange.request(
+        args.client,
+        { deviceToken },
+        { timeoutMs: PAIRING_FINALIZATION_RPC_TIMEOUT_MS, budgetSpansConnect: true }
+      )
     )
     args.log('info', 'Pairing code exchanged for a token held only by this phone')
     return deviceToken

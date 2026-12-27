@@ -8,10 +8,11 @@ import {
 import { redactSocketEndpoint } from '../diagnostics/connection/socket-event-debug'
 import type { ConnectionLogSink } from '../diagnostics/connection/connection-log-types'
 import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
+import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-request-port'
 import { MOBILE_RELAY_CLIENT_PLATFORM } from '../transport/encryption/mobile-relay-client-platform'
 
 export type PairingCandidateClient = {
-  sendRequest(method: string, params?: unknown): Promise<RpcResponse>
+  sendRequest(method: string, params?: unknown, options?: SendRequestOptions): Promise<RpcResponse>
   getTranscriptHashB64?: () => string | null
   close(): void
 }

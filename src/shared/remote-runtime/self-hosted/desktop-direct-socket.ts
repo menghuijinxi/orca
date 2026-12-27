@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import WebSocket, { type ClientOptions } from 'ws'
 import { RTCPeerConnection } from 'node-datachannel/polyfill'
-import { SELF_HOSTED_ICE_SERVERS, type SelfHostedPeerConnection } from './direct-peer-session'
+import { SELF_HOSTED_DESKTOP_STUN_URL, type SelfHostedPeerConnection } from './direct-peer-session'
 import { createDirectViewer } from './direct-viewer'
 import { deriveSelfHostedRelayHostId } from './host-id'
 import { resolveDirectAccess, type DirectAccess } from './direct-access'
@@ -18,10 +18,7 @@ class DesktopDirectSocket extends EventEmitter {
 
   constructor(access: DirectAccess, hostId: string, handshake: RemoteRuntimeClientHandshake) {
     super()
-    const peer = new RTCPeerConnection({
-      iceServers: SELF_HOSTED_ICE_SERVERS.map(({ urls }) => ({ urls }))
-    })
-    this.socket = createDesktopSignalSocket(access, hostId, peer)
+    this.socket = createDesktopSignalSocket(access, hostId)
     handshake.onAuthenticated = () => {
       try {
         this.socket.markSecureReady?.()
@@ -77,9 +74,7 @@ class DesktopDirectSocket extends EventEmitter {
 export function createDesktopSignalSocket(
   access: DirectAccess,
   hostId: string,
-  peer = new RTCPeerConnection({
-    iceServers: SELF_HOSTED_ICE_SERVERS.map(({ urls }) => ({ urls }))
-  })
+  peer = new RTCPeerConnection({ iceServers: [{ urls: SELF_HOSTED_DESKTOP_STUN_URL }] })
 ): DataChannelWebSocket {
   return createDirectViewer(
     {

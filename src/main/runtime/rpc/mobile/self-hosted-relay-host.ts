@@ -2,7 +2,7 @@ import WebSocket from 'ws'
 import { RTCPeerConnection } from 'node-datachannel/polyfill'
 import {
   SelfHostedDirectPeerSession,
-  SELF_HOSTED_ICE_SERVERS,
+  SELF_HOSTED_DESKTOP_STUN_URL,
   type SelfHostedDirectSignal,
   type SelfHostedPeerConnection
 } from '../../../../shared/remote-runtime/self-hosted/direct-peer-session'
@@ -175,7 +175,7 @@ export class SelfHostedRelayHost {
       return
     }
     const peer = new RTCPeerConnection({
-      iceServers: SELF_HOSTED_ICE_SERVERS.map(({ urls }) => ({ urls })),
+      iceServers: [{ urls: SELF_HOSTED_DESKTOP_STUN_URL }],
       iceTransportPolicy: 'all'
     })
     let session: SelfHostedDirectPeerSession
