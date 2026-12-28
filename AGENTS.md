@@ -2,6 +2,11 @@
 
 - Run tests and agent-launched apps with `ORCA_BACKGROUND_LAUNCH=1`. Never show, focus or activate windows on the user's desktop; use CDP screenshots of hidden renderers.
 
+# Local packaging
+
+- For 打包 / 重新打包 / 交付 (Windows or APK), **first** run `Get-Content -Raw -Encoding utf8 docs/LOCAL-PACKAGING.md` from the repo root. Run the [preflight](./docs/LOCAL-PACKAGING.md#环境预检) in the same PowerShell process as the build. Only investigate missing checks; do not rediscover the SDK, pnpm or caches each time.
+- Use Corepack's `shims` on `PATH`, `out/android-sdk`, `out/gradle`, and the verified local Electron ZIP (`--config.electronDist`). Default: Windows x64 installer + portable ZIP + Android arm64 P2P test APK in a fresh `dist/Orca-<timestamp>/`, always `--publish never`.
+
 # Checks
 
 CI runs everything on every push, and this machine is shared with other agents. Local checks only catch what you'd be embarrassed to push.
@@ -15,10 +20,6 @@ CI runs everything on every push, and this machine is shared with other agents. 
 # Architecture
 
 [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) maps the processes, what each owns, and where new code goes.
-
-# Local packaging
-
-- Follow [`docs/LOCAL-PACKAGING.md`](./docs/LOCAL-PACKAGING.md) for the repeatable Windows desktop and Android test-package delivery workflow.
 
 # Repo Rules
 
