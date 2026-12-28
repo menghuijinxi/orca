@@ -42,7 +42,7 @@ export GRADLE_USER_HOME="$(cd .. && pwd)/out/gradle"
 ```
 
 `out/` is generated and ignored by Git, so the SDK must be present in this checkout before using
-these commands. Build a release APK from `mobile/android/` with
+these commands. After Expo prebuild, run the release build in the generated Android directory with
 `.\gradlew.bat :app:assembleRelease` on Windows or `./gradlew :app:assembleRelease` on macOS/Linux.
 For the complete local Windows desktop and Android test-package delivery flow, see
 [Local Packaging](../docs/LOCAL-PACKAGING.md).

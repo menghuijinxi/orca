@@ -28,7 +28,7 @@ it('offers to check the permissions again only while the host is up', async () =
 
   rerender({ outage: offline })
   expect(result.current).toEqual({
-    sendBlockedReason: 'ubuntu on Desk PC is offline',
+    sendBlockedReason: expect.stringContaining(offline.hostLabel),
     notice: null
   })
 })

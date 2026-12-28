@@ -68,9 +68,8 @@ export function ResumeCodexSessionDialog({
       }
     } catch {
       setError(fallback)
-    } finally {
-      setSubmitting(false)
     }
+    setSubmitting(false)
   }
 
   return (
@@ -115,7 +114,10 @@ export function ResumeCodexSessionDialog({
             autoFocus
             disabled={submitting}
             value={reference}
-            placeholder="codex://threads/..."
+            placeholder={t(
+              'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodexPlaceholder',
+              'codex://threads/...'
+            )}
             {...field.props}
             onChange={(event) => {
               setReference(event.target.value)

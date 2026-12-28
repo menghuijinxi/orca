@@ -309,6 +309,11 @@ export function RepoHeaderRepoButtons({
   )
 }
 
+async function startRepoSession(repo: Repo): Promise<void> {
+  const { openRepoSession } = await import('../../threads/open-repo-session')
+  openRepoSession(repo)
+}
+
 export const RepoHeaderCreateWorkspaceButton = React.memo(function RepoHeaderCreateWorkspaceButton({
   repo,
   label,
@@ -327,9 +332,7 @@ export const RepoHeaderCreateWorkspaceButton = React.memo(function RepoHeaderCre
   const createState = getRepoHeaderCreateState({ repo, label, sshGate }, t)
   const onCreate = (): void => {
     if (isGitRepoKind(repo)) {
-      void import('@/lib/workspace/creation/open-repo-session').then(({ openRepoSession }) =>
-        openRepoSession(repo)
-      )
+      void startRepoSession(repo)
       return
     }
     onCreateForRepo(repo, { pinHost, hostLocalized })

@@ -136,7 +136,7 @@ export function RepoHeaderProjectActionsMenuContent({
         <DropdownMenuItem onSelect={() => actions.onCreateForRepo(repo, createOptions)}>
           <GitBranch className="size-3.5" />
           {t(
-            'components.sidebar.RepoHeaderProjectActionsMenuContent.createWorktree',
+            'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.createWorktree',
             'Create worktree'
           )}
         </DropdownMenuItem>

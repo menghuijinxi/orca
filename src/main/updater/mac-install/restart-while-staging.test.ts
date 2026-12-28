@@ -33,7 +33,7 @@ const jsUpdater = Object.assign(new EventEmitter(), {
   setFeedURL: () => {},
   checkForUpdates: async () => {
     jsUpdater.emit('checking-for-update')
-    jsUpdater.emit('update-available', { version: '1.1.0' })
+    jsUpdater.emit('update-available', { version: '1.1.0', files: [{ url: 'orca-macos-x64.zip' }] })
   },
   downloadUpdate: async () => [],
   quitAndInstall: vi.fn()

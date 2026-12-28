@@ -10500,6 +10500,7 @@
           "resumeCodexTitle": "Continue a Codex session",
           "resumeCodexDescription": "Paste a Codex thread link or thread ID to continue it in this project.",
           "resumeCodexLabel": "Codex thread",
+          "resumeCodexPlaceholder": "codex://threads/...",
           "resumeCodexInvalid": "Enter a valid Codex thread ID or codex://threads link.",
           "resumeCodexFailed": "Could not start the session. Check the project window and try again.",
           "resumeCodexNotFound": "No saved Codex history found on this host. Check the thread ID and project host.",

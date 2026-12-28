@@ -9,7 +9,7 @@ import { watchChatOpenIntent } from '@/lib/agent-session/open/chat-open-intent'
 import { useAppStore } from '@/store'
 import { selectWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
 import { translate } from '@/i18n/i18n'
-import { startThread } from '@/components/sidebar/threads/start-thread'
+import { startThread } from './start-thread'
 
 const pendingRepoSessions = new Set<string>()
 

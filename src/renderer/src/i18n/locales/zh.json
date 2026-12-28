@@ -9336,6 +9336,7 @@
           "resumeCodexTitle": "继续 Codex 会话",
           "resumeCodexDescription": "粘贴 Codex 线程链接或线程 ID，在此项目中继续对话。",
           "resumeCodexLabel": "Codex 线程",
+          "resumeCodexPlaceholder": "codex://threads/...",
           "resumeCodexInvalid": "请输入有效的 Codex 线程 ID 或 codex://threads 链接。",
           "resumeCodexFailed": "无法启动会话，请检查项目窗口后重试。",
           "resumeCodexNotFound": "在这台主机上找不到该会话的 Codex 历史记录。请核对线程 ID 和项目所在主机。",
