@@ -17,6 +17,7 @@ import type { BridgeClearableRouteParam } from './bridge/page-lifecycle/bridge-r
 import type { MobileWebShellUpdateNotice } from './session/mobile-web-shell-session-contract'
 import { useMobileWebShellDroppedFrames } from './diagnostics/mobile-web-shell-dev-facts'
 import { ShellDevFacts } from './presentation/ShellDevFacts'
+import { HostFileProgress } from './presentation/HostFileProgress'
 import { cancelledShellNavigationTarget } from './routing/cancelled-navigation-target'
 import { playPageHaptic } from './native-capabilities/page-haptics'
 import { useMobileWebShellBridge } from './page-document/use-mobile-web-shell-bridge'
@@ -145,14 +146,11 @@ export function MobileWebShellScreen({
   useReportedHostAreaServing(ownsHostArea && state.kind !== 'checking')
   // One slot for the failed-update and route notices; the banner and the page's top inset read the same value.
   const [banner, dismissBanner] = useShellBanner(noticeSlot, UPDATE_NOTICE_MESSAGE, notice)
-  const noticeShown = banner !== null
+  const hasBanner = banner !== null
   // Edge-to-edge disables adjustResize and zeroes WebView IME insets, so visualViewport never shrinks; publish native keyboard height to the page.
   const keyboardInset = Math.max(0, useKeyboardOcclusion())
   const pageFold = usePageFoldDivision()
-  const pageInsets = pageSafeAreaInsets({
-    insets: pageFold.safeAreaInsets,
-    topCovered: noticeShown
-  })
+  const pageInsets = pageSafeAreaInsets({ insets: pageFold.safeAreaInsets, topCovered: hasBanner })
   const readySessionId = state.kind === 'ready' ? state.sessionId : null
   const keyRail = useShellKeyRail({ sessionId: readySessionId, overlay, routeGrants })
   const connectorReturn = useShellConnectorReturnOwner(!overlay, readySessionId)
@@ -171,7 +169,7 @@ export function MobileWebShellScreen({
     hostId,
     routeGrants.includes('native.media.skipped')
   )
-  const serveHostFile = useNativeHostFileVerbs(hostId, readySessionId)
+  const { serve: serveHostFile, downloads } = useNativeHostFileVerbs(hostId, readySessionId)
   const serveImageAction = useNativeImageActions(readySessionId)
   // Read the shell's storage for this host.
   const serveNativeVerb = (verb: BridgeNativeVerb, params: unknown): Promise<unknown> =>
@@ -394,7 +392,7 @@ export function MobileWebShellScreen({
       style={[
         styles.shellRoot,
         // The page pads system bars from init insets; a visible banner owns the status-bar strip.
-        { paddingTop: noticeShown ? insets.top : 0 },
+        { paddingTop: hasBanner ? insets.top : 0 },
         overlay && { backgroundColor: 'transparent' }
       ]}
       testID="mobile-web-shell-ready"
@@ -434,6 +432,7 @@ export function MobileWebShellScreen({
           }
         }}
       />
+      <HostFileProgress downloads={downloads} bottom={Math.max(keyboardInset, insets.bottom)} />
       {overlay ? null : <ShellPageCover label={openingLabel} visible={pageFrame === 'unpainted'} />}
       <ShellDevFacts state={state} droppedBinaryFrames={droppedBinaryFrames} />
     </View>

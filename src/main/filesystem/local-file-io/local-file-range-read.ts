@@ -12,7 +12,7 @@ export async function readLocalFileRange(
   const { handle, stats } = await openLocalRegularFile(filePath)
   try {
     const page = await readFileHandleRange(handle, stats.size, offset, length)
-    return { ...page, size: stats.size, mtime: stats.mtimeMs, ctime: stats.ctimeMs }
+    return { ...page, mtime: stats.mtimeMs, ctime: stats.ctimeMs }
   } finally {
     await handle.close()
   }
@@ -41,6 +41,7 @@ export function fileRangePage(
     contentBase64: bytes.toString('base64'),
     sha256: createHash('sha256').update(bytes).digest('hex'),
     bytesRead: bytes.byteLength,
+    size,
     eof: offset + bytes.byteLength >= size
   }
 }

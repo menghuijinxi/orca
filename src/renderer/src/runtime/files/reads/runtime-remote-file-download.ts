@@ -7,6 +7,7 @@ import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/h
 import { toRuntimeWorktreeSelector } from '../../rpc/targets/runtime-worktree-selector'
 import { captureRuntimeEnvironmentRequestRevision } from '../../rpc/environment-revisions/runtime-environment-revision'
 import { translate } from '@/i18n/i18n'
+import { fileDownloads } from '@/lib/files/download/file-downloads'
 
 const REMOTE_DOWNLOAD_CHUNK_BYTES = 384 * 1024
 function remoteDownloadUpdateRequiredMessage(): string {
@@ -118,6 +119,7 @@ export async function streamDownloadedFile(
     return download
   }
 
+  const progress = fileDownloads.start(suggestedName)
   let finished = false
   try {
     let offset = 0
@@ -130,6 +132,7 @@ export async function streamDownloadedFile(
         })
       }
       offset += chunk.bytesRead
+      progress.update(offset, chunk.size)
       if (chunk.eof) {
         break
       }
@@ -141,6 +144,7 @@ export async function streamDownloadedFile(
     finished = true
     return result
   } finally {
+    progress.finish()
     if (!finished) {
       await window.api.fs.cancelDownloadedFile({ transferId: download.transferId }).catch(() => {})
     }
@@ -151,13 +155,14 @@ export async function downloadRemoteFileViaPreview(
   remoteArgs: RemoteFileDownloadArgs,
   suggestedName: string
 ): Promise<RuntimeFileDownloadResult> {
+  const progress = fileDownloads.start(suggestedName)
   try {
     const result = await callRuntimeRpc(
       remoteArgs.target,
       'files.readPreview',
       { worktree: remoteArgs.worktreeSelector, relativePath: remoteArgs.relativePath },
       { timeoutMs: 15_000 }
-    )
+    ).finally(progress.finish)
     // Legacy empty metadata-free binary means unsupported; recognized zero-byte previews remain valid.
     if (result.isBinary && !result.content && !result.isImage && !result.mimeType) {
       throw new Error(remoteDownloadUpdateRequiredMessage())

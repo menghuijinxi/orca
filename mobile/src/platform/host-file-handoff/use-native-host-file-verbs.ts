@@ -16,6 +16,7 @@ function createNativeHostFileVerbs(
   const document = createNativeDocumentViewer(readClient, isFocused)
   const share = createNativeFileSharer(readClient, isFocused, hostId)
   return {
+    downloads: share.downloads,
     serve: (verb: BridgeHostFileVerb, params: unknown): Promise<unknown> =>
       verb === 'native.pdf.view'
         ? pdf.serve(params)
@@ -32,5 +33,5 @@ function createNativeHostFileVerbs(
 
 /** Share one host-client and focus subscription across PDF, Office document, and share handoffs. */
 export function useNativeHostFileVerbs(hostId: string, sessionId: string | null) {
-  return useNativeHostFileHandoff(hostId, sessionId, createNativeHostFileVerbs).serve
+  return useNativeHostFileHandoff(hostId, sessionId, createNativeHostFileVerbs)
 }

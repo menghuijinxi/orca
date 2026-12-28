@@ -3,6 +3,7 @@ import { AppState, Platform } from 'react-native'
 import { File as FsFile } from 'expo-file-system'
 import { useFocusEffect, useNavigation } from 'expo-router'
 import { getRuntimePathBasename } from '../../../../src/shared/file-access/cross-platform-path'
+import type { FileDownloadProgress } from '../../../../src/shared/file-content/file-download-progress'
 import { attachmentBase64Ranges } from '../../../../src/shared/agent-session/agent-session-attachment-paged-read'
 import {
   createMobileChatAttachmentReader,
@@ -120,6 +121,7 @@ export function createNativeHostFileHandoff(options: {
   outdatedHostCode: BridgeNativeRefusalCode
   allowEmpty: boolean
   downloadHostId?: string
+  downloads?: FileDownloadProgress
   readClient: () => RpcClient | null
   isFocused: () => boolean
   beforeDownload?: (request: HostFileRequest) => Promise<void>
@@ -175,10 +177,15 @@ export function createNativeHostFileHandoff(options: {
       const key = JSON.stringify([worktreeId, relativePath, executionHost ?? ''])
       let stagedFile: FsFile | null = null
       let newlyStagedStat: MobileMediaStat | null = null
+      const progress = options.downloads?.start(basename)
+      if (progress) {
+        controller.signal.addEventListener('abort', progress.finish, { once: true })
+      }
       const uri = await downloadMobileFileMedia(
         scoped,
         { worktreeId, relativePath },
         (stat) => {
+          progress?.update(0, stat.size)
           clearCachedHandoff(options.folder)
           const file = new FsFile(freshCacheFolder(options.folder), basename)
           stagedFile = file
@@ -193,7 +200,7 @@ export function createNativeHostFileHandoff(options: {
             : cacheFileSink(file)
         },
         controller.signal,
-        () => {},
+        (bytes, total) => progress?.update(bytes, total),
         {
           allowEmpty: options.allowEmpty,
           maxBytes: options.downloadHostId ? Number.MAX_SAFE_INTEGER : MOBILE_MEDIA_MAX_BYTES,
@@ -231,15 +238,22 @@ export function createNativeHostFileHandoff(options: {
             newlyStagedStat = stat
           }
         }
-      ).catch((error: unknown) => {
-        if (error instanceof MobileMediaHostOutdatedError) {
-          throw new BridgeNativeVerbRefusedError(options.outdatedHostCode, error.message)
-        }
-        if (error instanceof MobileMediaTooLargeError) {
-          throw new BridgeNativeVerbRefusedError('native_media_too_large', error.message)
-        }
-        throw error
-      })
+      )
+        .finally(() => {
+          if (progress) {
+            controller.signal.removeEventListener('abort', progress.finish)
+            progress.finish()
+          }
+        })
+        .catch((error: unknown) => {
+          if (error instanceof MobileMediaHostOutdatedError) {
+            throw new BridgeNativeVerbRefusedError(options.outdatedHostCode, error.message)
+          }
+          if (error instanceof MobileMediaTooLargeError) {
+            throw new BridgeNativeVerbRefusedError('native_media_too_large', error.message)
+          }
+          throw error
+        })
       // A page the user left or covered must not have a sheet pop up over whatever came next.
       if (controller.signal.aborted || !options.isFocused()) {
         if (stagedFile && newlyStagedStat !== null) {

@@ -1,5 +1,6 @@
 import { Alert, Platform, ToastAndroid } from 'react-native'
 import type { File as FsFile } from 'expo-file-system'
+import { createFileDownloadProgress } from '../../../../src/shared/file-content/file-download-progress'
 import { saveOrcaDownload, shareFile } from '../../../modules/orca-mobile-web-shell/src/index'
 import { fileShareParamsSchema } from '../../mobile-web-shell/bridge/native-capabilities/bridge-native-verbs'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -45,17 +46,20 @@ export function createNativeFileSharer(
   isFocused: () => boolean,
   hostId: string
 ) {
+  const downloads = createFileDownloadProgress()
   const handoff = createNativeHostFileHandoff({
     folder: 'orca-file-share',
     noun: 'file',
     outdatedHostCode: 'native_file_host_outdated',
     allowEmpty: true,
     downloadHostId: hostId,
+    downloads,
     readClient,
     isFocused,
     present: (uri, file) => presentDownload(uri, file, isFocused)
   })
   return {
+    downloads,
     serve: async (params: unknown): Promise<Record<string, never>> => {
       const request = fileShareParamsSchema.parse(params)
       if (request.action === 'open') {
