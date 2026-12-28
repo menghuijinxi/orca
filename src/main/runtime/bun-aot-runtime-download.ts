@@ -3,12 +3,8 @@ import { dirname, isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import type { BunAotStagedHelper } from '../../shared/runtime/bun-aot-rollout-policy'
 import { bunAotSqliteLibraryPath } from '../../shared/runtime/bun-aot-sqlite-library'
-import {
-  getReleaseRepoForChannel,
-  getVersionChannel,
-  MAIN_RELEASE_REPO,
-  normalizeTagToVersion
-} from '../../shared/updater/release-channel'
+import { normalizeTagToVersion } from '../../shared/updater/release-channel'
+import { getReleaseDownloadUrl } from '../../shared/updater/release-repository'
 import {
   bunAotCliEnabledMarkerPath,
   createBunAotCliMarkerSync as createCliMarkerSync,
@@ -156,9 +152,7 @@ export function createBunAotCliMarkerSync(options: {
 }
 
 export function releaseAssetUrl(appVersion: string, assetName: string): string {
-  const channel = getVersionChannel(appVersion)
-  const repo = channel ? getReleaseRepoForChannel(channel) : MAIN_RELEASE_REPO
-  return `https://github.com/${repo}/releases/download/v${normalizeTagToVersion(appVersion)}/${assetName}`
+  return `${getReleaseDownloadUrl(`v${normalizeTagToVersion(appVersion)}`)}/${assetName}`
 }
 
 export function bunAotRuntimeDownloadUrl(

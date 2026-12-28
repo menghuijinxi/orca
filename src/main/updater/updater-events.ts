@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { updaterCodedMessage } from '../../shared/updater/updater-failure-copy'
 import {
   isMacInstallerReady,
   registerMacUpdaterEvents,
@@ -7,6 +8,7 @@ import {
 import { compareVersions } from './releases/updater-fallback'
 import { updateInfoDaemonProtocolError } from './releases/updater-daemon-protocol-hold'
 import { fetchChangelog } from './releases/updater-changelog'
+import { getReleaseManifestAssets } from './releases/updater-manifest-assets'
 import { getUnsupportedSystemUpdate } from './releases/updater-system-requirement'
 import type { UpdaterHandlerContext } from './updater-handler-context'
 import { recordUpdaterLifecycle } from './updater-lifecycle-diagnostics'
@@ -105,12 +107,15 @@ export function registerAutoUpdaterHandlers({
     const wasUserInitiated = missingManifestFallback?.userInitiated ?? getUserInitiatedCheck()
     clearUserInitiatedCheck()
 
-    // Local builds check live daemon protocols before their feed starts.
-    const daemonProtocolError = isLocalBuildCheck() ? null : updateInfoDaemonProtocolError(info)
-    if (daemonProtocolError && isPinnedBuildCheck()) {
+    // Recheck the actual manifest: pinned builds and retries can bypass the readiness probe.
+    const invalidAssets = !isLocalBuildCheck() && getReleaseManifestAssets(info).length === 0
+    const protocolError = isLocalBuildCheck() ? null : updateInfoDaemonProtocolError(info)
+    if (invalidAssets || (protocolError && isPinnedBuildCheck())) {
       clearAvailableUpdateContext()
-      sendErrorStatus(daemonProtocolError, true)
-      restoreReleaseUpdateSource()
+      sendErrorStatus(protocolError ?? updaterCodedMessage('releaseNotReady'), wasUserInitiated)
+      if (isPinnedBuildCheck()) {
+        restoreReleaseUpdateSource()
+      }
       return
     }
 
@@ -118,7 +123,7 @@ export function registerAutoUpdaterHandlers({
     if (
       !isLocalBuildCheck() &&
       !isPinnedBuildCheck() &&
-      (compareVersions(info.version, app.getVersion()) <= 0 || daemonProtocolError)
+      (compareVersions(info.version, app.getVersion()) <= 0 || protocolError)
     ) {
       clearAvailableUpdateContext()
       if (missingManifestFallback || publishingWindowLastGoodCheck) {

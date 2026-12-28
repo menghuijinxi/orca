@@ -23,7 +23,7 @@ afterEach(() => {
 describe('verify-windows-azure-twin', () => {
   it('requires dual bridge publisherName list in packaged app-update.yml', () => {
     const dualYaml = [
-      'owner: stablyai',
+      'owner: menghuijinxi',
       'repo: orca',
       'provider: github',
       'releaseType: draft',

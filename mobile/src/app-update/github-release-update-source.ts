@@ -1,9 +1,14 @@
 import * as z from 'zod'
 import { compareAppVersions } from '../../../src/shared/app-lifecycle/identity/app-version'
+import {
+  getReleaseDownloadUrl,
+  MAIN_RELEASE_REPO,
+  RELEASES_URL
+} from '../../../src/shared/updater/release-repository'
 import type { AppUpdateCheckResult, AppUpdateSource } from './app-update-source'
 import { isNewerReleaseVersion } from './app-update-source'
 
-const REPO_API = 'https://api.github.com/repos/stablyai/orca'
+const REPO_API = `https://api.github.com/repos/${MAIN_RELEASE_REPO}`
 // Use tag refs: newest-first release/Atom windows can fill with desktop releases and hide mobile updates; Android releases all carry prerelease flag.
 /** dev.orca.app releases: Google's Play-signed universal APK. */
 export const ANDROID_RELEASE_TAG_PREFIX = 'android-v'
@@ -17,14 +22,13 @@ type Fetch = typeof fetch
 const tagRefsSchema = z.array(z.looseObject({ ref: z.string() }))
 const installableReleaseSchema = z.looseObject({
   draft: z.literal(false),
-  html_url: z.string(),
-  assets: z.array(z.looseObject({ name: z.string(), browser_download_url: z.string().optional() }))
+  assets: z.array(z.looseObject({ name: z.string() }))
 })
 
 export type InstallableRelease = {
   readonly version: string
   readonly pageUrl: string
-  readonly apkUrl: string | null
+  readonly apkUrl: string
 }
 
 /** Versions named by the tag refs GitHub returns for the prefix. */
@@ -36,14 +40,23 @@ export function parseTagVersions(refs: unknown, tagPrefix: string): string[] {
     .map(({ ref }) => ref.slice(prefix.length))
 }
 
-function installableRelease(version: string, release: unknown): InstallableRelease | null {
+function installableRelease(
+  tag: string,
+  version: string,
+  release: unknown
+): InstallableRelease | null {
   const parsed = installableReleaseSchema.safeParse(release)
   const apk = parsed.success
     ? parsed.data.assets.find((asset) => asset.name.endsWith('.apk'))
     : null
-  return parsed.success && apk
-    ? { version, pageUrl: parsed.data.html_url, apkUrl: apk.browser_download_url ?? null }
-    : null
+  if (!apk) {
+    return null
+  }
+  return {
+    version,
+    pageUrl: `${RELEASES_URL}/tag/${encodeURIComponent(tag)}`,
+    apkUrl: `${getReleaseDownloadUrl(tag)}/${encodeURIComponent(apk.name)}`
+  }
 }
 
 /** The newest published release under the tag prefix that carries an APK, or null. */
@@ -62,17 +75,17 @@ export async function findNewestInstallableRelease(
     .sort((left, right) => compareAppVersions(right, left))
     .slice(0, MAX_RELEASE_PROBES)
   for (const version of candidates) {
-    const releaseReply = await fetchImpl(
-      `${REPO_API}/releases/tags/${encodeURIComponent(`${tagPrefix}${version}`)}`,
-      { signal }
-    )
+    const tag = `${tagPrefix}${version}`
+    const releaseReply = await fetchImpl(`${REPO_API}/releases/tags/${encodeURIComponent(tag)}`, {
+      signal
+    })
     if (releaseReply.status === 404) {
       continue
     }
     if (!releaseReply.ok) {
       throw new Error(`release HTTP ${releaseReply.status}`)
     }
-    const release = installableRelease(version, await releaseReply.json())
+    const release = installableRelease(tag, version, await releaseReply.json())
     if (release) {
       return release
     }

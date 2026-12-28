@@ -7,19 +7,18 @@ import {
 } from '../../../shared/updater/release-channel'
 import type { RemoteServerUpdateInstallMode } from '../../../shared/remote-runtime/host-catalog/remote-server-update'
 import { readManifestDaemonProtocolVersion } from '../../../shared/updater/daemon-protocol-downgrade'
+import { getReleaseDownloadUrl } from '../../../shared/updater/release-repository'
 import { answerProxyLoginOnce } from '../../network/electron-proxy-credentials'
 import { getMainHttpClient } from '../../network/http-client'
 import { isWindowsArm64 } from '../../windows-arm64'
 import { raceWithAbort } from './updater-release-delay'
+import { getReleaseManifestAssets } from './updater-manifest-assets'
+
+export { getReleaseDownloadUrl }
 
 const inFlightAssetHeads = new Map<string, Promise<ReleaseReadiness>>()
 
-const RELEASES_DOWNLOAD_BASE = 'https://github.com/stablyai/orca/releases/download'
 export const FETCH_TIMEOUT_MS = 5000
-
-export function getReleaseDownloadUrl(tag: string): string {
-  return `${RELEASES_DOWNLOAD_BASE}/${encodeURIComponent(tag)}`
-}
 
 export function getPlatformManifestName(): string {
   if (process.platform === 'darwin') {
@@ -37,34 +36,6 @@ export function getPlatformManifestName(): string {
 
 function getReleaseManifestUrl(tag: string): string {
   return `${getReleaseDownloadUrl(tag)}/${getPlatformManifestName()}`
-}
-
-function getReleaseAssetUrl(tag: string, assetName: string): string {
-  return `${getReleaseDownloadUrl(tag)}/${encodeURIComponent(assetName)}`
-}
-
-type ManifestAssetEntry = {
-  url?: unknown
-  path?: unknown
-}
-
-function getManifestAssetNames(
-  parsed: {
-    files?: ManifestAssetEntry[]
-    path?: unknown
-  } | null
-): string[] {
-  const names = new Set<string>()
-  for (const file of Array.isArray(parsed?.files) ? parsed.files : []) {
-    const value = typeof file.url === 'string' ? file.url : file.path
-    if (typeof value === 'string' && value.trim()) {
-      names.add(value.trim())
-    }
-  }
-  if (typeof parsed?.path === 'string' && parsed.path.trim()) {
-    names.add(parsed.path.trim())
-  }
-  return [...names]
 }
 
 type ReleaseReadiness = 'ready' | 'not-ready' | 'unavailable'
@@ -145,18 +116,11 @@ async function getReleaseAssetReadiness(
   if (existing) {
     return (await raceWithAbort(existing, signal)) ?? 'unavailable'
   }
-  const isRelativeAsset = !/^https?:\/\//i.test(assetName)
-  const isGitHubReleaseAsset =
-    forceManualRedirect ||
-    (process.platform === 'win32' &&
-      (isRelativeAsset ||
-        /^https:\/\/github\.com\/stablyai\/orca\/releases\/download\//i.test(assetName)))
-  const assetUrl = isRelativeAsset
-    ? getReleaseAssetUrl(tag, assetName.split('/').findLast(Boolean) ?? assetName)
-    : assetName
+  const manualRedirect = forceManualRedirect || process.platform === 'win32'
+  const assetUrl = new URL(assetName, `${getReleaseDownloadUrl(tag)}/`).href
   const load = (async (): Promise<ReleaseReadiness> => {
     // Why: net.fetch HEAD leaves its response without an error listener, so a proxy 407 would crash main.
-    const response = await requestReleaseHead(assetUrl, isGitHubReleaseAsset ? 'manual' : 'follow')
+    const response = await requestReleaseHead(assetUrl, manualRedirect ? 'manual' : 'follow')
     if (!response) {
       return 'unavailable'
     }
@@ -233,11 +197,11 @@ export async function getPlatformManifestStatus(
       return status('unavailable')
     }
     const manifestText = await res.text()
-    let manifest: Parameters<typeof getManifestAssetNames>[0]
+    let manifest: Parameters<typeof getReleaseManifestAssets>[0]
     let assetNames: string[]
     try {
       manifest = parse(manifestText, { maxAliasCount: 0, logLevel: 'silent' })
-      assetNames = getManifestAssetNames(manifest)
+      assetNames = getReleaseManifestAssets(manifest)
     } catch {
       return status('not-ready')
     }

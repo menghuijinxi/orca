@@ -1,13 +1,19 @@
 import {
   findInstallerAssetName,
-  getReleaseRepoForChannel,
   getVersionChannel,
   hasInstallableArtifactForPlatform,
+  isDevReleaseChannel,
   normalizeTagToVersion,
   sortReleaseBuildsNewestFirst,
   type ReleaseBuild,
   type ReleaseChannel
 } from '../../../shared/updater/release-channel'
+import {
+  getReleaseDownloadUrl,
+  MAIN_RELEASE_REPO,
+  RELEASES_API_URL,
+  RELEASES_URL
+} from '../../../shared/updater/release-repository'
 import { getMainHttpClient } from '../../network/http-client'
 import {
   getGhRateLimitBlockedUntilMs,
@@ -27,26 +33,36 @@ const DELAY_LOOKUP_BUDGET_MS = 15_000
 
 type ReleasePage = { perPage: number; page: number }
 
-function getReleasesApiUrl(repo: string, { perPage, page }: ReleasePage): string {
-  return `https://api.github.com/repos/${repo}/releases?per_page=${perPage}&page=${page}`
-}
-
 function fetchReleases(
-  repo: string,
   token: string | null,
-  page: ReleasePage,
+  { perPage, page }: ReleasePage,
   budget?: AbortSignal
 ): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
   if (token) {
     headers.Authorization = `Bearer ${token}`
   }
-  return getMainHttpClient().fetch(getReleasesApiUrl(repo, page), {
+  return getMainHttpClient().fetch(`${RELEASES_API_URL}?per_page=${perPage}&page=${page}`, {
     headers,
     signal: budget
       ? AbortSignal.any([AbortSignal.timeout(FETCH_TIMEOUT_MS), budget])
       : AbortSignal.timeout(FETCH_TIMEOUT_MS)
   })
+}
+
+/** A new repository has no latest redirect. Only a successful empty list confirms that case. */
+export async function isPublicReleaseListEmpty(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const res = await fetchReleases(null, { perPage: 1, page: 1 }, signal)
+    if (!res.ok) {
+      await res.body?.cancel()
+      return false
+    }
+    const releases: unknown = await res.json()
+    return Array.isArray(releases) && releases.length === 0
+  } catch {
+    return false
+  }
 }
 
 function isRateLimited(res: Response): boolean {
@@ -76,14 +92,9 @@ function rateLimitError(resetAtMs: number | null, nowMs: number, signedIn: boole
   )
 }
 
-function releaseListError(
-  res: Response,
-  repo: string,
-  channel: ReleaseChannel,
-  signedIn: boolean
-): Error {
+function releaseListError(res: Response, channel: ReleaseChannel, signedIn: boolean): Error {
   if (res.status === 404) {
-    return new UpdaterCodedError('releaseRepoNotFound', { repo })
+    return new UpdaterCodedError('releaseRepoNotFound', { repo: MAIN_RELEASE_REPO })
   }
   if (isRateLimited(res)) {
     const nowMs = Date.now()
@@ -92,16 +103,11 @@ function releaseListError(
   return new UpdaterCodedError('releaseListFailed', { channel, status: res.status })
 }
 
-export function getReleaseDownloadUrlForRepo(repo: string, tag: string): string {
-  return `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}`
-}
-
 type GitHubReleaseEntry = {
   tag_name?: unknown
   name?: unknown
   draft?: unknown
   published_at?: unknown
-  html_url?: unknown
   assets?: unknown
 }
 
@@ -116,7 +122,6 @@ function readAssetNames(assets: unknown): string[] {
 
 function parseReleaseEntry(
   entry: GitHubReleaseEntry,
-  repo: string,
   platform: NodeJS.Platform,
   arch: string | undefined,
   requiredAsset?: string
@@ -147,12 +152,9 @@ function parseReleaseEntry(
     channel,
     name: name && name !== tag ? name : null,
     publishedAt: typeof entry.published_at === 'string' ? entry.published_at : null,
-    releaseUrl:
-      typeof entry.html_url === 'string'
-        ? entry.html_url
-        : `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`,
+    releaseUrl: `${RELEASES_URL}/tag/${encodeURIComponent(tag)}`,
     installerUrl: installerAsset
-      ? `${getReleaseDownloadUrlForRepo(repo, tag)}/${encodeURIComponent(installerAsset)}`
+      ? `${getReleaseDownloadUrl(tag)}/${encodeURIComponent(installerAsset)}`
       : null
   }
 }
@@ -166,7 +168,6 @@ async function fetchReleaseBuildsPage(
   arch: string | undefined = platform === process.platform ? process.arch : undefined,
   requiredAsset?: string
 ): Promise<{ builds: ReleaseBuild[]; isLastPage: boolean }> {
-  const repo = getReleaseRepoForChannel(channel)
   // Skip a known-exhausted token bucket and try the separate per-IP quota.
   const credential = await resolveReleaseApiToken()
   const tokenBucketBlocked =
@@ -174,22 +175,22 @@ async function fetchReleaseBuildsPage(
     getGhRateLimitBlockedUntilMs('core', Date.now(), credential.rateLimitScope) !== null
   const token = tokenBucketBlocked ? null : (credential?.token ?? null)
   let signedIn = credential !== null
-  let res = await fetchReleases(repo, token, page, budget)
+  let res = await fetchReleases(token, page, budget)
   if (token && res.status === 401) {
     // A rejected token must not prevent listing a public repo unauthenticated.
     rejectReleaseApiToken()
     signedIn = false
-    res = await fetchReleases(repo, null, page, budget)
+    res = await fetchReleases(null, page, budget)
   } else if (token && isRateLimited(res) && isPrimaryRateLimited(res)) {
     // The per-IP quota may still be available; mark the token bucket spent before retrying.
     const resetAtMs = rateLimitResetAtMs(res.headers, Date.now())
     if (resetAtMs !== null && credential) {
       recordGhPrimaryRateLimit('core', resetAtMs, credential.rateLimitScope)
     }
-    res = await fetchReleases(repo, null, page, budget)
+    res = await fetchReleases(null, page, budget)
   }
   if (!res.ok) {
-    throw releaseListError(res, repo, channel, signedIn)
+    throw releaseListError(res, channel, signedIn)
   }
   const payload: unknown = await res.json()
   if (!Array.isArray(payload)) {
@@ -198,7 +199,7 @@ async function fetchReleaseBuildsPage(
   const builds = payload
     .map((entry) =>
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: parseReleaseEntry reads every field defensively and drops malformed entries.
-      parseReleaseEntry(entry as GitHubReleaseEntry, repo, platform, arch, requiredAsset)
+      parseReleaseEntry(entry as GitHubReleaseEntry, platform, arch, requiredAsset)
     )
     .filter((build): build is ReleaseBuild => build !== null)
   return { builds, isLastPage: payload.length < page.perPage }
@@ -245,7 +246,7 @@ export async function listMainRepoReleaseBuildsUntil(
       arch,
       options?.requiredAsset
     )
-    builds.push(...result.builds)
+    builds.push(...result.builds.filter((build) => !isDevReleaseChannel(build.channel)))
     if (result.isLastPage || hasEnough(builds)) {
       break
     }
@@ -261,9 +262,8 @@ export type ResolvedTargetBuild = {
 
 export function resolveTargetBuild(channel: ReleaseChannel, tag: string): ResolvedTargetBuild {
   const version = normalizeTagToVersion(tag)
-  if (!isValidVersion(version)) {
+  if (!isValidVersion(version) || getVersionChannel(version) !== channel) {
     throw new UpdaterCodedError('invalidReleaseTag', { tag })
   }
-  const repo = getReleaseRepoForChannel(channel)
-  return { tag, version, feedUrl: getReleaseDownloadUrlForRepo(repo, tag) }
+  return { tag, version, feedUrl: getReleaseDownloadUrl(tag) }
 }

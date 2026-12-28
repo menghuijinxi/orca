@@ -1,5 +1,5 @@
 import {
-  hasDedicatedReleaseRepo,
+  isDevReleaseChannel,
   LEGACY_WINDOWS_ARM64_UPDATE_CHANNEL,
   WINDOWS_ARM64_UPDATE_CHANNEL,
   WINDOWS_X64_UPDATE_CHANNEL,
@@ -15,7 +15,7 @@ type GenericUpdateFeedOptions = {
 }
 
 export type GenericUpdateFeedConfigOptions = {
-  /** Dev channels (hourly/adhoc) live in dedicated unsigned repos that publish `latest.yml`. */
+  /** Unsigned dev channels (hourly/adhoc) publish `latest.yml`. */
   releaseChannel?: ReleaseChannel
   /** Explicit pinned downgrade to a pre-bridge Windows tag whose release predates `stable*.yml`. */
   useLegacyWindowsChannel?: boolean
@@ -31,7 +31,7 @@ export function getGenericUpdateFeedOptions(
   const platform = options?.platform ?? process.platform
   const arch = options?.arch ?? process.arch
   const isDedicatedDevRepo =
-    options?.releaseChannel !== undefined && hasDedicatedReleaseRepo(options.releaseChannel)
+    options?.releaseChannel !== undefined && isDevReleaseChannel(options.releaseChannel)
   let channel: string | undefined
   if (platform === 'win32' && !isDedicatedDevRepo) {
     if (options?.useLegacyWindowsChannel) {

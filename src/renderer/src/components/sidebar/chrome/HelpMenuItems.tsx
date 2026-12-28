@@ -12,6 +12,7 @@ import {
   ScrollText
 } from 'lucide-react'
 import logo from '../../../../../../resources/logo.svg'
+import { RELEASES_URL, REPOSITORY_URL } from '../../../../../shared/updater/release-repository'
 import { DiscordIcon } from '../../icons/DiscordIcon'
 import { useAppStore } from '@/store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -28,8 +29,6 @@ import type { HelpMenuDividers, SetupMilestones } from './help-menu-controller'
 import { appStoreActions } from '@/store/actions'
 
 const DOCS_URL = 'https://orca.dev/docs'
-const CHANGELOG_URL = 'https://orca.dev/changelog'
-const GITHUB_URL = 'https://github.com/stablyai/orca'
 const DISCORD_URL = 'https://discord.gg/fzjDKHxv8Q'
 const X_URL = 'https://x.com/orca_build'
 const NO_UPDATE_CHECK_MODIFIERS = {
@@ -81,13 +80,13 @@ export function HelpExternalMenuItems({
       />
       <ExternalMenuItem
         label={t('auto.components.sidebar.SidebarSettingsHelpMenu.5f83d86d92', 'Changelog')}
-        url={CHANGELOG_URL}
+        url={RELEASES_URL}
         icon={<ScrollText className="size-3.5" />}
       />
       {showInnerSeparator ? <DropdownMenuSeparator /> : null}
       <ExternalMenuItem
         label={t('auto.components.sidebar.SidebarSettingsHelpMenu.5687ab246a', 'GitHub')}
-        url={GITHUB_URL}
+        url={REPOSITORY_URL}
         icon={<Github className="size-3.5" />}
       />
       <ExternalMenuItem

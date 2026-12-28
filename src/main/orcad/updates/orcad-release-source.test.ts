@@ -28,7 +28,7 @@ import { streamAndHashDownload } from './orcad-release-stream'
 
 const digest = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
 const asset = 'orca-server-linux-x64.tar.gz'
-const publishedReleaseUrl = 'https://github.com/stablyai/orca/releases'
+const publishedReleaseUrl = 'https://github.com/menghuijinxi/orca/releases'
 const servers: Server[] = []
 const tempDirs: string[] = []
 
@@ -248,6 +248,7 @@ describe('orcad release source', () => {
     'https://example.com/releases/asset',
     'https://release-assets.githubusercontent.com.example.com/asset',
     'https://github.com:8443/asset',
+    'https://github.com/stablyai/orca/releases/tag/v1.4.308',
     'https://user@github.com/asset'
   ])('refuses the untrusted production URL %s before fetching it', async (url) => {
     const fetcher: typeof fetch = async (input) =>

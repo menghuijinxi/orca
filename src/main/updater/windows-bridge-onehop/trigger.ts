@@ -8,10 +8,11 @@ import {
   daemonProtocolDowngradeError,
   readManifestDaemonProtocolVersion
 } from '../../../shared/updater/daemon-protocol-downgrade'
-import { getVersionChannel, hasDedicatedReleaseRepo } from '../../../shared/updater/release-channel'
+import { getVersionChannel, isDevReleaseChannel } from '../../../shared/updater/release-channel'
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
 import type { ElectronAutoUpdater } from '../electron-updater-loader'
 import { compareVersions, isValidVersion } from '../releases/updater-fallback'
+import { getReleaseManifestAssets } from '../releases/updater-manifest-assets'
 import {
   isTeamUpdatesDisabled,
   requiredMinimumVersion,
@@ -192,7 +193,7 @@ export function evaluateOneHopEligibility(
   const channel = getVersionChannel(input.currentVersion)
   if (
     !channel ||
-    hasDedicatedReleaseRepo(channel) ||
+    isDevReleaseChannel(channel) ||
     isPerfPrereleaseAppVersion(input.currentVersion)
   ) {
     return { eligible: false, reason: 'dev-channel-build' }
@@ -234,6 +235,9 @@ export function validateOneHopUpdateInfo(
 ): string | null {
   if (!info.version || !isValidVersion(info.version)) {
     return 'invalid-target-version'
+  }
+  if (getReleaseManifestAssets(info).length === 0) {
+    return 'invalid-release-asset'
   }
   if (compareVersions(info.version, currentVersion) <= 0) {
     return 'not-newer'

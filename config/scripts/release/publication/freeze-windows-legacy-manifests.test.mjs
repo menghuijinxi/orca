@@ -7,7 +7,6 @@ import { parse } from 'yaml'
 import { readManifestDaemonProtocolVersion } from '../../../../src/shared/updater/daemon-protocol-downgrade.ts'
 import { extractManifestAssetNames } from './verify-release-required-assets.mjs'
 import {
-  CANONICAL_RELEASE_REPO,
   assertBridgeClientRef,
   buildFrozenWindowsInstallerUrl,
   freezeWindowsLegacyManifest,
@@ -62,7 +61,7 @@ describe('freeze-windows-legacy-manifests', () => {
     })
 
     expect(expectedUrl).toBe(
-      'https://github.com/stablyai/orca/releases/download/v1.4.310/orca-windows-setup.exe'
+      'https://github.com/menghuijinxi/orca/releases/download/v1.4.310/orca-windows-setup.exe'
     )
     expect(frozen.includes('\r\n')).toBe(true)
 
@@ -76,7 +75,9 @@ describe('freeze-windows-legacy-manifests', () => {
     expect(readManifestDaemonProtocolVersion(parsed)).toBe(65)
 
     // electron-updater resolves file URLs with new URL(file.url, baseUrl); absolute URL overrides base tag.
-    const newerFeedBase = new URL('https://github.com/stablyai/orca/releases/download/v1.4.320/')
+    const newerFeedBase = new URL(
+      'https://github.com/menghuijinxi/orca/releases/download/v1.4.320/'
+    )
     expect(new URL(parsed.files[0].url, newerFeedBase).href).toBe(expectedUrl)
     expect(extractManifestAssetNames(frozen)).toEqual(['orca-windows-setup.exe'])
 
@@ -116,14 +117,13 @@ describe('freeze-windows-legacy-manifests', () => {
   })
 
   it('rejects non-canonical release repos and verifies the bridge client source ref', () => {
-    expect(CANONICAL_RELEASE_REPO).toBe('stablyai/orca')
     expect(() =>
       buildFrozenWindowsInstallerUrl({
-        repo: 'stablyai/orca-private',
+        repo: 'stablyai/orca',
         bridgeTag: 'v1.4.310',
         installerName: 'orca-windows-setup.exe'
       })
-    ).toThrow(/stablyai\/orca/)
+    ).toThrow(/menghuijinxi\/orca/)
 
     expect(() => assertBridgeClientRef(process.cwd())).not.toThrow()
 

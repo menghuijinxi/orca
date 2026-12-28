@@ -9,6 +9,7 @@ const {
 } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
+const { RELEASE_OWNER, RELEASE_REPO_NAME } = require('../src/shared/updater/release-repository.ts')
 const {
   WSL_BROWSER_NETWORK_RELAY_BUNDLE_NAME,
   WSL_BROWSER_NETWORK_RELAY_VERSION_FILE
@@ -195,8 +196,6 @@ const extraMetadata = buildElectronBuilderExtraMetadata({
   isWindowsBuild,
   windowsSigningProvider: process.env.ORCA_WINDOWS_SIGNING_PROVIDER
 })
-// Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
-const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
 const appId = 'com.stablyai.orca'
 const featureWallResources = {
   from: 'resources/onboarding/feature-wall',
@@ -1246,10 +1245,10 @@ module.exports = {
   npmRebuild: true,
   publish: {
     provider: 'github',
-    owner: 'stablyai',
-    repo: devChannelRepo ?? 'orca',
-    // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
-    releaseType: devChannelRepo ? 'prerelease' : 'draft',
+    owner: RELEASE_OWNER,
+    repo: RELEASE_REPO_NAME,
+    // Keep regular releases draft until release-cut verifies all assets.
+    releaseType: isHourlyChannel || isAdhocChannel ? 'prerelease' : 'draft',
     ...getWindowsUpdateChannelPublishOptions()
   }
 }

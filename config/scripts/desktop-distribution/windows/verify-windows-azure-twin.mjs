@@ -15,6 +15,10 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
+import {
+  RELEASE_OWNER,
+  RELEASE_REPO_NAME
+} from '../../../../src/shared/updater/release-repository.ts'
 
 export const AZURE_EXPECTED_PUBLISHER_CN = 'Lovecast Inc. d/b/a Stably AI'
 export const EXPECTED_BRIDGE_PUBLISHERS = ['SignPath Foundation', AZURE_EXPECTED_PUBLISHER_CN]
@@ -38,7 +42,11 @@ export function verifyAppUpdateYmlContent(rawYaml) {
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('resources/app-update.yml is not a YAML object')
   }
-  if (parsed.provider !== 'github' || parsed.owner !== 'stablyai' || parsed.repo !== 'orca') {
+  if (
+    parsed.provider !== 'github' ||
+    parsed.owner !== RELEASE_OWNER ||
+    parsed.repo !== RELEASE_REPO_NAME
+  ) {
     throw new Error(`resources/app-update.yml unexpected publish target: ${JSON.stringify(parsed)}`)
   }
   if (JSON.stringify(parsed.publisherName) !== JSON.stringify(EXPECTED_BRIDGE_PUBLISHERS)) {

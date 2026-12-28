@@ -3,11 +3,11 @@ import {
   isValidAppVersion
 } from '../../../shared/app-lifecycle/identity/app-version'
 import { readFetchResponseBytesWithinLimit } from '../../../shared/network/fetch-response-body'
-import { MAIN_RELEASE_REPO, normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import { RELEASES_URL } from '../../../shared/updater/release-repository'
 
 export const ORCAD_UPDATE_RELEASE_BASE_URL_TEST_ENV = 'ORCA_TEST_ORCAD_UPDATE_RELEASE_BASE_URL'
 
-const DEFAULT_RELEASES_BASE_URL = `https://github.com/${MAIN_RELEASE_REPO}/releases`
 const CHECKSUMS_FILENAME = 'orca-server-sha256sums.txt'
 const MAX_CHECKSUMS_BYTES = 64 * 1024
 const MAX_REDIRECT_HOPS = 10
@@ -76,7 +76,10 @@ function assertVerifiedReleaseUrl(url: URL, fixtureOrigin?: string): void {
       (url.protocol === 'http:' || url.protocol === 'https:') &&
       LOOPBACK_HOSTS.has(url.hostname) &&
       url.origin === fixtureOrigin
-    : url.protocol === 'https:' && !url.port && GITHUB_RELEASE_HOSTS.has(url.hostname)
+    : url.protocol === 'https:' &&
+      !url.port &&
+      GITHUB_RELEASE_HOSTS.has(url.hostname) &&
+      (url.hostname !== 'github.com' || url.href.startsWith(`${RELEASES_URL}/`))
   if (!allowed || url.username || url.password) {
     throw new Error(
       `Refusing release URL (${url.protocol}//${url.host}): expected ${fixtureOrigin ? 'the isolated loopback fixture origin' : 'a trusted GitHub HTTPS release host'}.`
@@ -99,7 +102,7 @@ export function resolveOrcadReleaseBaseUrl(override?: string): {
       fixtureOrigin: parsed.origin
     }
   }
-  return { baseUrl: DEFAULT_RELEASES_BASE_URL }
+  return { baseUrl: RELEASES_URL }
 }
 
 export async function fetchWithVerifiedRedirects(

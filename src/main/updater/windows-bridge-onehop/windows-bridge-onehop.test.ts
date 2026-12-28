@@ -121,6 +121,14 @@ describe('one-hop persisted loop guard state', () => {
 })
 
 describe('validateOneHopUpdateInfo', () => {
+  it('rejects an approved tag whose installer belongs to the upstream repository', () => {
+    const info = makeUpdateInfo('1.4.308')
+    info.files[0].url = 'https://github.com/stablyai/orca/releases/download/v1.4.308/Orca.exe'
+    expect(validateOneHopUpdateInfo(info, '1.4.307', undefined, ['v1.4.308'])).toBe(
+      'invalid-release-asset'
+    )
+  })
+
   it('enforces newer version and team approval tags', () => {
     expect(
       validateOneHopUpdateInfo(makeUpdateInfo('1.4.308'), '1.4.307', undefined, ['v1.4.308'])

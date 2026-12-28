@@ -6,6 +6,7 @@ import type { UpdateCheckVariant } from '../lifecycle/updater-types'
 import { createPrereleaseFallbackContext } from './updater-fallback'
 import { fetchLatestStableReleaseTag } from './updater-latest-stable-release'
 import { fetchNewerReleaseTagsWithReadiness } from './updater-prerelease-feed'
+import { isPublicReleaseListEmpty } from './updater-release-builds'
 import { toDelayedUpdate } from './updater-release-delay'
 import { releaseSelectionPolicy, type TeamUpdatePolicy } from './updater-release-policy'
 import { getReleaseDownloadUrl } from './updater-release-readiness'
@@ -82,6 +83,18 @@ export async function resolveDefaultReleaseFeed(
   const releaseDelay = releaseTagsResult.releaseDelay
   const delayedUpdate = toDelayedUpdate(releaseDelay?.heldRelease, delayDays)
   params.onDelayResolved?.(delayedUpdate)
+  if (
+    (releaseTagsResult.state === 'no-newer' && releaseTagsResult.hadChannelCandidates === false) ||
+    (releaseTagsResult.state === 'unavailable' && releaseTagsResult.unavailableReason === 'feed')
+  ) {
+    const empty = await isPublicReleaseListEmpty(params.signal)
+    if (isCancelled()) {
+      return { kind: 'cancelled' }
+    }
+    if (empty) {
+      return { kind: 'not-available', delayedUpdate }
+    }
+  }
   if (delayDays > 0 && !releaseDelay) {
     throw new ReleaseFeedPreflightError('manifest-unavailable', variant, 'Unknown release age')
   }
