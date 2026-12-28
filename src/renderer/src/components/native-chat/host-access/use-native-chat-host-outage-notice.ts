@@ -51,9 +51,11 @@ export function useNativeChatHostOutageNotice(
       key: 'host-outage',
       kind: 'host',
       tone: 'warning',
-      text: t('components.native-chat.hostOutage.stopped', '{{distro}} is stopped', {
-        distro: outage.hostLabel
-      }),
+      text: t(
+        'components.native-chat.hostOutage.stoppedSendBlocked',
+        '{{distro}} is stopped. Images and attachments cannot be added or sent, and messages cannot be sent until it starts.',
+        { distro: outage.hostLabel }
+      ),
       action: {
         label: t('components.native-chat.hostOutage.start', 'Start'),
         onClick: () => reconnect(outage.environmentId, true),
@@ -63,9 +65,11 @@ export function useNativeChatHostOutageNotice(
   }
   const offline = outage.kind === 'offline'
   const text = offline
-    ? t('components.native-chat.hostOutage.offline', '{{hostName}} is offline', {
-        hostName: outage.hostLabel
-      })
+    ? t(
+        'components.native-chat.hostOutage.offlineSendBlocked',
+        '{{hostName}} is offline. Images and attachments cannot be added or sent, and messages cannot be sent until it reconnects.',
+        { hostName: outage.hostLabel }
+      )
     : t('components.native-chat.hostOutage.reconnecting', '{{hostName}} is reconnecting…', {
         hostName: outage.hostLabel
       })

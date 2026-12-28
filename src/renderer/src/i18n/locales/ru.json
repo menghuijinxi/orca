@@ -25305,14 +25305,17 @@
       "structuredSessionHostUnreachableDescription": "Orca не открыла чат {{value0}}. Проверьте соединение с сервером и повторите попытку.",
       "hostOutage": {
         "offline": "{{hostName}} не в сети",
+        "offlineSendBlocked": "{{hostName}} не в сети. Добавление и отправка изображений и вложений, а также отправка сообщений будут доступны после подключения.",
         "reconnecting": "Повторное подключение к {{hostName}}…",
         "reconnect": "Подключиться снова",
         "stopped": "{{distro}} остановлен",
+        "stoppedSendBlocked": "{{distro}} остановлен. Добавление и отправка изображений и вложений, а также отправка сообщений будут доступны после запуска.",
         "start": "Запустить",
         "connecting": "Подключение к {{distro}}…",
         "startFailed": "Не удалось запустить {{distro}}. Проверьте его в разделе «Настройки → Удалённые серверы Orca».",
         "unverifiable": "Orca не удалось проверить, запущен ли {{distro}}",
         "startToSend": "Запустите {{distro}}, чтобы отправить.",
+        "startToSendBlocked": "Запустите {{distro}}, чтобы отправлять сообщения и вложения.",
         "startDistro": "Запустить {{distro}}"
       },
       "interruptedContinue": {

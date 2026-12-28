@@ -24194,14 +24194,17 @@
       "structuredSessionHostUnreachableDescription": "Orca n'a pas ouvert de discussion {{value0}}. Vérifiez la connexion au serveur et réessayez.",
       "hostOutage": {
         "offline": "{{hostName}} est hors ligne",
+        "offlineSendBlocked": "{{hostName}} est hors ligne. Les images et les pièces jointes ne peuvent pas être ajoutées ni envoyées, et les messages ne peuvent pas être envoyés avant la reconnexion.",
         "reconnecting": "{{hostName}} se reconnecte…",
         "reconnect": "Reconnecter",
         "stopped": "{{distro}} est arrêté",
+        "stoppedSendBlocked": "{{distro}} est arrêté. Les images et les pièces jointes ne peuvent pas être ajoutées ni envoyées, et les messages ne peuvent pas être envoyés avant son démarrage.",
         "start": "Démarrer",
         "connecting": "Connexion à {{distro}}…",
         "startFailed": "Impossible de démarrer {{distro}}. Vérifiez-le dans Paramètres → Serveurs Orca distants.",
         "unverifiable": "Orca n'a pas pu vérifier si {{distro}} est en cours d'exécution",
         "startToSend": "Démarrez {{distro}} pour envoyer.",
+        "startToSendBlocked": "Démarrez {{distro}} pour envoyer des messages et des pièces jointes.",
         "startDistro": "Démarrer {{distro}}"
       },
       "interruptedContinue": {

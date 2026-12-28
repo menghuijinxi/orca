@@ -23252,14 +23252,17 @@
       "structuredSessionHostUnreachableDescription": "Orca は {{value0}} チャットを開きませんでした。サーバーへの接続を確認して、もう一度お試しください。",
       "hostOutage": {
         "offline": "{{hostName}} はオフラインです",
+        "offlineSendBlocked": "{{hostName}} はオフラインです。再接続するまで画像や添付ファイルを追加・送信できず、メッセージも送信できません。",
         "reconnecting": "{{hostName}} に再接続しています…",
         "reconnect": "再接続",
         "stopped": "{{distro}} は停止しています",
+        "stoppedSendBlocked": "{{distro}} は停止しています。起動するまで画像や添付ファイルを追加・送信できず、メッセージも送信できません。",
         "start": "起動",
         "connecting": "{{distro}} に接続しています…",
         "startFailed": "{{distro}} を起動できませんでした。設定 → リモート Orca サーバーで確認してください。",
         "unverifiable": "Orca は {{distro}} が実行中かどうかを確認できませんでした",
         "startToSend": "送信するには {{distro}} を起動してください。",
+        "startToSendBlocked": "メッセージや添付ファイルを送信するには {{distro}} を起動してください。",
         "startDistro": "{{distro}} を起動"
       },
       "interruptedContinue": {

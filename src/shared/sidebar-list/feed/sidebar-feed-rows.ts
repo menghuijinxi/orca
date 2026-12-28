@@ -65,17 +65,19 @@ export function renderSidebarFeedRows(
     localHostLabel: view.localHostLabel,
     collapsedHostKeys: collapsed,
     forceCollapseHosts,
-    preferProjectGrouping: true,
     getProjectGroupHostIds: planned.plan.getProjectGroupHostIds
   })
-  const sectionRows = planned.hostScoped
-    ? scopeHostSectionCollapse({
-        rows: sectioned,
-        plannedRows: rows,
-        collapsedGroups: collapsed,
-        defaultHostId: view.defaultHostId
-      })
-    : sectioned
+  const hasHostSections = sectioned.some((row) => row.type === 'host-header')
+  const sectionRows =
+    planned.hostScoped || hasHostSections
+      ? scopeHostSectionCollapse({
+          rows: sectioned,
+          plannedRows: rows,
+          collapsedGroups: collapsed,
+          defaultHostId: view.defaultHostId,
+          scopeLaneGroups: planned.hostScoped
+        })
+      : sectioned
   return { rows, sectionRows }
 }
 

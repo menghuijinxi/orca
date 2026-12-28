@@ -24482,14 +24482,17 @@
       "structuredSessionHostUnreachableDescription": "Orca did not open a {{value0}} chat. Check the connection to the server and try again.",
       "hostOutage": {
         "offline": "{{hostName}} is offline",
+        "offlineSendBlocked": "{{hostName}} is offline. Images and attachments cannot be added or sent, and messages cannot be sent until it reconnects.",
         "reconnecting": "{{hostName}} is reconnecting…",
         "reconnect": "Reconnect",
         "stopped": "{{distro}} is stopped",
+        "stoppedSendBlocked": "{{distro}} is stopped. Images and attachments cannot be added or sent, and messages cannot be sent until it starts.",
         "start": "Start",
         "connecting": "Connecting to {{distro}}…",
         "startFailed": "Couldn’t start {{distro}}. Check it in Settings → Remote Orca Servers.",
         "unverifiable": "Orca couldn't check whether {{distro}} is running",
         "startToSend": "Start {{distro}} to send.",
+        "startToSendBlocked": "Start {{distro}} to send messages and attachments.",
         "startDistro": "Start {{distro}}"
       },
       "interruptedContinue": {

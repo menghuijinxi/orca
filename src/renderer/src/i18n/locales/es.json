@@ -23537,14 +23537,17 @@
       "structuredSessionHostUnreachableDescription": "Orca no abrió un chat de {{value0}}. Comprueba la conexión con el servidor y vuelve a intentarlo.",
       "hostOutage": {
         "offline": "{{hostName}} está sin conexión",
+        "offlineSendBlocked": "{{hostName}} está sin conexión. No se pueden añadir ni enviar imágenes o archivos adjuntos, ni enviar mensajes, hasta que vuelva a conectarse.",
         "reconnecting": "{{hostName}} se está reconectando…",
         "reconnect": "Reconectar",
         "stopped": "{{distro}} está detenido",
+        "stoppedSendBlocked": "{{distro}} está detenido. No se pueden añadir ni enviar imágenes o archivos adjuntos, ni enviar mensajes, hasta que se inicie.",
         "start": "Iniciar",
         "connecting": "Conectando con {{distro}}…",
         "startFailed": "No se pudo iniciar {{distro}}. Compruébalo en Ajustes → Servidores remotos de Orca.",
         "unverifiable": "Orca no pudo comprobar si {{distro}} se está ejecutando",
         "startToSend": "Inicie {{distro}} para enviar.",
+        "startToSendBlocked": "Inicie {{distro}} para enviar mensajes y archivos adjuntos.",
         "startDistro": "Iniciar {{distro}}"
       },
       "interruptedContinue": {

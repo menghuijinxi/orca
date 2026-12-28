@@ -1,7 +1,44 @@
 import { defineFixture } from '../../../../component-fixtures/component-fixture'
-import { NativeChatComposerNotices } from './NativeChatComposerNotices'
+import { NativeChatComposerNotices, NativeChatPromptSlotNotices } from './NativeChatComposerNotices'
 import { structuredSessionNotices } from '../../messages/notices/native-chat-structured-session-notices'
 import { structuredAgentSessionReadFailureNotice } from '../../messages/notices/structured-agent-session-read-failure-notice'
+import { useTranslate } from '@/i18n/use-translate'
+import { setRendererUiLanguage } from '@/i18n/i18n'
+
+function HostOfflineSendBlockedNotice() {
+  const t = useTranslate()
+  return (
+    <NativeChatPromptSlotNotices
+      notices={[
+        {
+          key: 'host-outage',
+          kind: 'host',
+          tone: 'warning',
+          text: t(
+            'components.native-chat.hostOutage.offlineSendBlocked',
+            '{{hostName}} is offline. Images and attachments cannot be added or sent, and messages cannot be sent until it reconnects.',
+            { hostName: 'Build server' }
+          )
+        }
+      ]}
+    />
+  )
+}
+
+function offlineSendBlocked(width: number, language: 'en' | 'zh') {
+  return defineFixture({
+    width,
+    render: () => (
+      <div className="native-chat-appearance" style={{ width }}>
+        <HostOfflineSendBlockedNotice />
+      </div>
+    ),
+    interact: async () => setRendererUiLanguage(language)
+  })
+}
+
+export const offlineSendBlockedEn320 = offlineSendBlocked(320, 'en')
+export const offlineSendBlockedZh320 = offlineSendBlocked(320, 'zh')
 
 // Captured retained-opening read refusal: history is absent while creation still owns Retry.
 const refusal = {

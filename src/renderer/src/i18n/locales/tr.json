@@ -24320,14 +24320,17 @@
       "structuredSessionHostUnreachableDescription": "Orca bir {{value0}} sohbeti açmadı. Sunucu bağlantısını kontrol edip tekrar deneyin.",
       "hostOutage": {
         "offline": "{{hostName}} çevrimdışı",
+        "offlineSendBlocked": "{{hostName}} çevrimdışı. Yeniden bağlanana kadar resim ve ek eklenemez veya gönderilemez; mesajlar da gönderilemez.",
         "reconnecting": "{{hostName}} yeniden bağlanıyor…",
         "reconnect": "Yeniden bağlan",
         "stopped": "{{distro}} durduruldu",
+        "stoppedSendBlocked": "{{distro}} durduruldu. Başlatılana kadar resim ve ek eklenemez veya gönderilemez; mesajlar da gönderilemez.",
         "start": "Başlat",
         "connecting": "{{distro}} bağlantısı kuruluyor…",
         "startFailed": "{{distro}} başlatılamadı. Ayarlar → Uzak Orca sunucuları bölümünden dağıtımı kontrol edin.",
         "unverifiable": "Orca, {{distro}} öğesinin çalışıp çalışmadığını denetleyemedi",
         "startToSend": "Göndermek için {{distro}} dağıtımını başlatın.",
+        "startToSendBlocked": "Mesaj ve ek göndermek için {{distro}} dağıtımını başlatın.",
         "startDistro": "{{distro}} dağıtımını başlat"
       },
       "interruptedContinue": {

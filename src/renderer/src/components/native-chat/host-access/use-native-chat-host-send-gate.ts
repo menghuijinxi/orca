@@ -18,14 +18,18 @@ export function nativeChatHostOutageSendBlockedReason(
     return null
   }
   if (outage.kind === 'stopped') {
-    return t('components.native-chat.hostOutage.startToSend', 'Start {{distro}} to send.', {
-      distro: outage.hostLabel
-    })
+    return t(
+      'components.native-chat.hostOutage.startToSendBlocked',
+      'Start {{distro}} to send messages and attachments.',
+      { distro: outage.hostLabel }
+    )
   }
   return outage.kind === 'offline'
-    ? t('components.native-chat.hostOutage.offline', '{{hostName}} is offline', {
-        hostName: outage.hostLabel
-      })
+    ? t(
+        'components.native-chat.hostOutage.offlineSendBlocked',
+        '{{hostName}} is offline. Images and attachments cannot be added or sent, and messages cannot be sent until it reconnects.',
+        { hostName: outage.hostLabel }
+      )
     : t('components.native-chat.hostOutage.reconnecting', '{{hostName}} is reconnecting…', {
         hostName: outage.hostLabel
       })

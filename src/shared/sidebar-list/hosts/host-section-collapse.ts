@@ -98,6 +98,8 @@ export function scopeHostSectionCollapse(args: {
   plannedRows: readonly Row[]
   collapsedGroups: ReadonlySet<string>
   defaultHostId: ExecutionHostId
+  /** All-host views keep lane collapses shared while project groups span host sections. */
+  scopeLaneGroups?: boolean
 }): HostSectionRow[] {
   const groupsUnderCollapsedGroup = getGroupsUnderCollapsedGroup(
     args.plannedRows,
@@ -134,7 +136,10 @@ export function scopeHostSectionCollapse(args: {
         (row.hostWorktreeCounts?.size === 1
           ? row.hostWorktreeCounts.keys().next().value
           : getTopRowsHostId(args.rows, index, args.defaultHostId))
-      const collapseKey = hostId ? getHostSectionCollapseKey(row.key, hostId) : row.key
+      const collapseKey =
+        hostId && args.scopeLaneGroups !== false
+          ? getHostSectionCollapseKey(row.key, hostId)
+          : row.key
       sectionCollapsed = args.collapsedGroups.has(collapseKey)
       return [{ ...row, collapseKey }]
     }

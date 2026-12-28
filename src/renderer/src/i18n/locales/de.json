@@ -24444,14 +24444,17 @@
       "structuredSessionHostUnreachableDescription": "Orca hat keinen {{value0}}-Chat geöffnet. Die Verbindung zum Server prüfen und erneut versuchen.",
       "hostOutage": {
         "offline": "{{hostName}} ist offline",
+        "offlineSendBlocked": "{{hostName}} ist offline. Bilder und Anhänge können erst nach der Wiederherstellung der Verbindung hinzugefügt oder gesendet werden; Nachrichten können ebenfalls erst dann gesendet werden.",
         "reconnecting": "{{hostName}} stellt die Verbindung wieder her…",
         "reconnect": "Erneut verbinden",
         "stopped": "{{distro}} ist gestoppt",
+        "stoppedSendBlocked": "{{distro}} ist gestoppt. Bilder und Anhänge können erst nach dem Start hinzugefügt oder gesendet werden; Nachrichten können ebenfalls erst dann gesendet werden.",
         "start": "Starten",
         "connecting": "Verbindung mit {{distro}} wird hergestellt…",
         "startFailed": "{{distro}} konnte nicht gestartet werden. In den Einstellungen unter Entfernte Orca-Server prüfen.",
         "unverifiable": "Orca konnte nicht prüfen, ob {{distro}} läuft",
         "startToSend": "Starte {{distro}}, um zu senden.",
+        "startToSendBlocked": "Starte {{distro}}, um Nachrichten und Anhänge zu senden.",
         "startDistro": "{{distro}} starten"
       },
       "interruptedContinue": {

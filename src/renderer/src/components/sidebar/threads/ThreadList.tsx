@@ -5,10 +5,15 @@ import { VirtualizedList } from '@/components/ui/virtualized-list'
 import { DoneHeader } from './ThreadCard'
 import type { SidebarThread } from './thread-history'
 import { cn } from '@/lib/class-names'
+import { useTranslate } from '@/i18n/use-translate'
 
 const DONE_HEADER_HEIGHT_PX = 36 // h-7 plus pt-2
 const threadKey = (thread: SidebarThread | string) =>
   typeof thread === 'string' ? thread : thread.paneKey
+
+function isWorkingThread(thread: SidebarThread): boolean {
+  return thread.currentAgentState === 'working' || thread.currentAgentState === 'monitoring'
+}
 
 export function ThreadList({
   threads,
@@ -30,9 +35,14 @@ export function ThreadList({
   const active = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(false)
   const savedTop = useRef<number | null>(null)
+  const t = useTranslate()
   const count = doneThreads.length + (closed?.doneThreads.length ?? 0)
   const hasDone = count > 0
-  const openOrder = useThreadOrder(threads, closed?.threads)
+  const workingOrder = useThreadOrder(threads.filter(isWorkingThread))
+  const recentOrder = useThreadOrder(
+    threads.filter((thread) => !isWorkingThread(thread)),
+    closed?.threads
+  )
   const doneOrder = useThreadOrder(
     expanded ? doneThreads : [],
     expanded ? closed?.doneThreads : undefined
@@ -70,7 +80,18 @@ export function ThreadList({
   )
   return (
     <div ref={ref} className="worktree-sidebar-scrollbar min-h-0 scroll-py-9 overflow-y-auto pl-1">
-      <div ref={active}>{list(openOrder)}</div>
+      <div ref={active}>
+        {workingOrder.rows.length > 0 ? (
+          <>
+            <div className="flex h-7 items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground">
+              {t('auto.components.activity.ActivityPrototypePage.state.working', 'Working')}
+              <span className="text-2xs font-normal tabular-nums">{workingOrder.rows.length}</span>
+            </div>
+            {list(workingOrder)}
+          </>
+        ) : null}
+        {list(recentOrder)}
+      </div>
       <div
         className={cn(
           'sticky top-0 bottom-0 z-10 pt-2',

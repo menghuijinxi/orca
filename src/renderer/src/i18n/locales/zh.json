@@ -23157,12 +23157,15 @@
       "structuredSessionHostUnreachableDescription": "Orca 未打开 {{value0}} 聊天，请检查与服务器的连接，然后重试",
       "hostOutage": {
         "offline": "{{hostName}} 已离线",
+        "offlineSendBlocked": "{{hostName}} 已离线。重新连接前无法添加或发送图片及其他附件，也无法发送消息。",
         "reconnecting": "正在重新连接 {{hostName}}…",
         "reconnect": "重新连接",
         "stopped": "{{distro}} 已停止",
+        "stoppedSendBlocked": "{{distro}} 已停止。启动前无法添加或发送图片及其他附件，也无法发送消息。",
         "start": "启动",
         "unverifiable": "Orca 无法确认 {{distro}} 是否正在运行",
         "startToSend": "请启动 {{distro}} 后再发送",
+        "startToSendBlocked": "请启动 {{distro}} 后再发送消息或附件",
         "startDistro": "启动 {{distro}}",
         "connecting": "正在连接到 {{distro}}…",
         "startFailed": "无法启动 {{distro}}，请在“设置 → 远程 Orca 服务器”中查看"

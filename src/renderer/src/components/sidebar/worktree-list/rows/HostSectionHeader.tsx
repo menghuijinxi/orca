@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import { translateHostDisplayLabel } from '../../../../runtime/hosts/display/execution-host-label'
+import { getExecutionHostHealthLabel } from '../../../../runtime/hosts/display/runtime-host-copy'
 import type { HostHeaderRow } from '../../../../../../shared/sidebar-list/hosts/host-section-rows'
 import { HostSectionHeaderMenu } from './HostSectionHeaderMenu'
 import { stopRepoHeaderMenuEvent } from './header-event-guards'
@@ -109,6 +110,10 @@ export function HostSectionHeader({
   // A suspended VM is asleep on purpose: muted like disconnected, but never an error.
   const isSuspended = row.health === 'suspended'
   const detail = getHostHeaderDetail(row, t)
+  const healthLabel = getExecutionHostHealthLabel(row.health, row.blockedReason, t, row.vmState)
+  const statusLabel = detail?.isWarning ? detail.text : healthLabel
+  const needsAttention =
+    isDisconnected || isBlocked || row.health === 'error' || Boolean(detail?.isWarning)
   return (
     <div className="px-2 pt-1">
       {/* Why: outlined card + server glyph marks hosts as machines, not mere groups. */}
@@ -120,9 +125,9 @@ export function HostSectionHeader({
         className={cn(
           'group/host-header flex h-8 w-full cursor-pointer items-center gap-2 rounded-md border px-2 text-left transition-all',
           onDragPointerDown && 'select-none',
-          isBlocked
+          needsAttention
             ? 'border-destructive/40 bg-destructive/10'
-            : isDisconnected || isSuspended
+            : isSuspended
               ? 'border-worktree-sidebar-border/70 bg-worktree-sidebar-accent/35 text-muted-foreground'
               : 'border-worktree-sidebar-border bg-worktree-sidebar-accent/70',
           dragging && 'pointer-events-none opacity-0'
@@ -161,21 +166,28 @@ export function HostSectionHeader({
           <span
             className={cn(
               'min-w-0 truncate text-[12px] font-semibold leading-4',
-              isDisconnected || isSuspended ? 'text-muted-foreground' : 'text-foreground'
+              needsAttention
+                ? 'text-destructive'
+                : isSuspended
+                  ? 'text-muted-foreground'
+                  : 'text-foreground'
             )}
           >
             {translateHostDisplayLabel(row)}
           </span>
-          {detail ? (
-            <span
-              className={cn(
-                'shrink-0 truncate text-[10px] leading-3.5',
-                detail.isWarning ? 'text-destructive' : 'text-muted-foreground/70'
-              )}
-            >
-              {detail.text}
-            </span>
-          ) : null}
+          <span
+            data-host-health={row.health}
+            className={cn(
+              'inline-flex h-4 shrink-0 items-center rounded-sm px-1.5 text-2xs leading-none',
+              needsAttention
+                ? 'bg-destructive/10 font-medium text-destructive'
+                : isSuspended
+                  ? 'bg-worktree-sidebar-accent text-muted-foreground'
+                  : 'bg-worktree-sidebar-accent text-muted-foreground'
+            )}
+          >
+            {statusLabel}
+          </span>
           <SectionMetricsBadge count={row.count} />
         </div>
         <div className="flex size-4 shrink-0 items-center justify-center text-muted-foreground/60 can-hover:opacity-0 transition-opacity group-hover/host-header:opacity-100">

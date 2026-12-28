@@ -253,16 +253,16 @@ export function useSidebarSectionRows(args: SectionRowsArgs) {
       localHostLabel: getLocalExecutionHostLabel(),
       collapsedHostKeys: effectiveCollapsedGroups,
       forceCollapseHosts: hostDragActive,
-      // Why: projects/workspaces are the primary sidebar object; host sections are only an explicit host-filter view.
-      preferProjectGrouping: true,
       getProjectGroupHostIds: rowPlan.getProjectGroupHostIds
     })
-    return hostScopedGroups
+    const hasHostSections = sectioned.some((row) => row.type === 'host-header')
+    return hostScopedGroups || hasHostSections
       ? scopeHostSectionCollapse({
           rows: sectioned,
           plannedRows: rows,
           collapsedGroups: effectiveCollapsedGroups,
-          defaultHostId
+          defaultHostId,
+          scopeLaneGroups: hostScopedGroups
         })
       : sectioned
   }, [

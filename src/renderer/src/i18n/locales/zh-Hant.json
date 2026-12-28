@@ -24444,14 +24444,17 @@
       "structuredSessionHostUnreachableDescription": "Orca 未開啟 {{value0}} 聊天。請檢查與伺服器的連線，然後重試。",
       "hostOutage": {
         "offline": "{{hostName}} 已離線",
+        "offlineSendBlocked": "{{hostName}} 已離線。重新連線前無法新增或傳送圖片及其他附件，也無法傳送訊息。",
         "reconnecting": "正在重新連線 {{hostName}}…",
         "reconnect": "重新連線",
         "stopped": "{{distro}} 已停止",
+        "stoppedSendBlocked": "{{distro}} 已停止。啟動前無法新增或傳送圖片及其他附件，也無法傳送訊息。",
         "start": "啟動",
         "connecting": "正在連線至 {{distro}}…",
         "startFailed": "無法啟動 {{distro}}。請在「設定 → 遠端 Orca 伺服器」中檢查。",
         "unverifiable": "Orca 無法確認 {{distro}} 是否正在執行",
         "startToSend": "請啟動 {{distro}} 後再傳送。",
+        "startToSendBlocked": "請啟動 {{distro}} 後再傳送訊息或附件。",
         "startDistro": "啟動 {{distro}}"
       },
       "interruptedContinue": {

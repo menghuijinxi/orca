@@ -23249,14 +23249,17 @@
       "structuredSessionHostUnreachableDescription": "Orca가 {{value0}} 채팅을 열지 않았습니다. 서버 연결을 확인하고 다시 시도하세요.",
       "hostOutage": {
         "offline": "{{hostName}}이(가) 오프라인입니다",
+        "offlineSendBlocked": "{{hostName}}이(가) 오프라인입니다. 다시 연결될 때까지 이미지와 첨부 파일을 추가하거나 보낼 수 없고 메시지도 보낼 수 없습니다.",
         "reconnecting": "{{hostName}}에 다시 연결하는 중…",
         "reconnect": "다시 연결",
         "stopped": "{{distro}}이(가) 중지되었습니다",
+        "stoppedSendBlocked": "{{distro}}이(가) 중지되었습니다. 시작될 때까지 이미지와 첨부 파일을 추가하거나 보낼 수 없고 메시지도 보낼 수 없습니다.",
         "start": "시작",
         "connecting": "{{distro}}에 연결하는 중…",
         "startFailed": "{{distro}}을(를) 시작할 수 없습니다. 설정 → 원격 Orca 서버에서 확인하세요.",
         "unverifiable": "Orca가 {{distro}}이(가) 실행 중인지 확인하지 못했습니다",
         "startToSend": "보내려면 {{distro}}을(를) 시작하세요.",
+        "startToSendBlocked": "메시지와 첨부 파일을 보내려면 {{distro}}을(를) 시작하세요.",
         "startDistro": "{{distro}} 시작"
       },
       "interruptedContinue": {
