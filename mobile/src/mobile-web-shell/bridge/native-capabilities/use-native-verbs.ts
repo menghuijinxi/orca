@@ -24,13 +24,12 @@ import {
   clipboardWriteResultSchema,
   pdfViewResultSchema,
   documentViewResultSchema,
-  fileShareResultSchema,
   type BridgeDocumentOpenParams,
-  type BridgeFileShareParams,
   type BridgeClipboardMime,
   type BridgeNativeVerb,
   type BridgePdfOpenParams
 } from './bridge-native-verbs'
+import { fileShareResultSchema, type BridgeFileShareParams } from './bridge-file-share-verb'
 import { imageResultSchema, type BridgeImageRunParams } from './bridge-image-verbs'
 import {
   BRIDGE_SPEECH_VERB,
@@ -44,6 +43,7 @@ import {
   type BridgeSpeechStartResult,
   type BridgeSpeechStatusResult
 } from './bridge-speech-verbs'
+import { BRIDGE_FILE_SHARE_LINK_TARGETS_GRANT } from '../protocol/bridge-frame-fields'
 
 // Use ordinary request frames/caps, served only on-device. Refuse ungranted verbs before posting and parse results because the installed shell can differ from this page build.
 export type NativeVerbs = {
@@ -73,6 +73,7 @@ export type NativeVerbs = {
   openDocument: (params: BridgeDocumentOpenParams) => Promise<void>
   cancelDocument: () => Promise<void>
   canShareFiles: boolean
+  canShareLinkedFileTargets: boolean
   shareFile: (params: BridgeFileShareParams) => Promise<void>
   cancelFileShare: () => Promise<void>
   canActOnImages: boolean
@@ -219,6 +220,8 @@ export function useNativeVerbs(): NativeVerbs {
         await call('native.document.view', { action: 'cancel' }, documentViewResultSchema)
       },
       canShareFiles: has('native.file.share'),
+      canShareLinkedFileTargets:
+        has('native.file.share') && has(BRIDGE_FILE_SHARE_LINK_TARGETS_GRANT),
       shareFile: async (params) => {
         await call('native.file.share', { action: 'open', ...params }, fileShareResultSchema)
       },

@@ -1,6 +1,9 @@
+import type { BridgeFileShareParams } from '../../mobile-web-shell/bridge/native-capabilities/bridge-file-share-verb'
+
 // cancel stops a download the user walked away from, so no share sheet opens over the next screen.
 export type FileSharer = {
-  share: (file: { worktreeId: string; relativePath: string }) => Promise<void>
+  canShareLinkedFileTargets: boolean
+  share: (file: BridgeFileShareParams) => Promise<void>
   cancel: () => void
 }
 

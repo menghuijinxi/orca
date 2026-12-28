@@ -18,6 +18,7 @@ import {
   type MobileMediaSink,
   type MobileMediaStat
 } from '../../files/media/mobile-file-media-download'
+import { refreshTerminalArtifactSourceAfterGrantFailure } from '../../files/terminal-artifacts/mobile-terminal-artifact-grant-refresh'
 import {
   BridgeNativeVerbRefusedError,
   type BridgeNativeRefusalCode
@@ -30,19 +31,17 @@ import { recomputeOn } from '../../hooks/recompute-on'
 import { clientToken } from '../../transport/rpc/rpc-client-token'
 import { resumableFileSink } from './resumable-file-sink'
 import {
+  hostFileRequestPath,
+  nativeHostFileMediaTarget,
+  type HostFileRequest
+} from './native-host-file-handoff-target'
+import {
   clearCachedHandoff,
   findReusableCacheEntry,
   setCachedHandoff
 } from './native-host-file-handoff-cache'
 
-export type HostFileRequest =
-  | { worktreeId: string; relativePath: string; executionHost?: `runtime:${string}` }
-  | { attachmentPath: string; executionHost?: `runtime:${string}` }
-
-/** The host-side name of the requested file: its workspace path or its attachment store path. */
-export function hostFileRequestPath(request: HostFileRequest): string {
-  return 'attachmentPath' in request ? request.attachmentPath : request.relativePath
-}
+export { hostFileRequestPath, type HostFileRequest }
 
 // A chat attachment lives in the host's attachment store, read by range like the page's preview.
 async function downloadChatAttachment(
@@ -173,8 +172,7 @@ export function createNativeHostFileHandoff(options: {
         await options.present(uri, file)
         return
       }
-      const { worktreeId, relativePath } = request
-      const key = JSON.stringify([worktreeId, relativePath, executionHost ?? ''])
+      const { target, key } = nativeHostFileMediaTarget(request)
       let stagedFile: FsFile | null = null
       let newlyStagedStat: MobileMediaStat | null = null
       const progress = options.downloads?.start(basename)
@@ -183,7 +181,7 @@ export function createNativeHostFileHandoff(options: {
       }
       const uri = await downloadMobileFileMedia(
         scoped,
-        { worktreeId, relativePath },
+        target,
         (stat) => {
           progress?.update(0, stat.size)
           clearCachedHandoff(options.folder)
@@ -204,6 +202,8 @@ export function createNativeHostFileHandoff(options: {
         {
           allowEmpty: options.allowEmpty,
           maxBytes: options.downloadHostId ? Number.MAX_SAFE_INTEGER : MOBILE_MEDIA_MAX_BYTES,
+          refreshTerminalArtifactSource: (source, refusal, signal) =>
+            refreshTerminalArtifactSourceAfterGrantFailure(scoped, source, refusal, { signal }),
           reuseCached: async (stat) => {
             const hit = findReusableCacheEntry(options.folder, token, generation, key, stat)
             if (!hit) {

@@ -58,6 +58,7 @@ export const BRIDGE_CONNECTOR_RETURN_GRANT = 'connectorReturn'
 
 // This shell accepts chat composer dismiss-zone bounds for native interactive keyboard dismissal.
 export const BRIDGE_CHAT_DISMISS_ZONE_GRANT = 'chatDismissZone'
+export const BRIDGE_FILE_SHARE_LINK_TARGETS_GRANT = 'fileShareLinkTargets'
 
 // Granted to every page this shell opens, whatever its route declares.
 export const BRIDGE_SHELL_GRANTS: readonly string[] = [
@@ -69,6 +70,7 @@ export const BRIDGE_SHELL_GRANTS: readonly string[] = [
   BRIDGE_LONG_EXTERNAL_LINK_GRANT,
   BRIDGE_RELAYED_GROUP_ROUTE_GRANT,
   BRIDGE_CONNECTOR_RETURN_GRANT,
+  BRIDGE_FILE_SHARE_LINK_TARGETS_GRANT,
   BRIDGE_WORKSPACE_PEER_ROUTES_GRANT
 ]
 

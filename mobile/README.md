@@ -19,6 +19,32 @@ The Node commands `pnpm rpc:diff` and `pnpm rpc:record` use a development depend
 - Expo Go on your phone, or a development client build when native modules are needed
 - Phone and desktop on the same LAN when testing a physical phone
 
+## Local Android SDK
+
+This checkout keeps its Android SDK at `../out/android-sdk` and Gradle cache at `../out/gradle`,
+relative to this directory. Set these paths before running Gradle so it does not depend on a
+machine-wide Android Studio path. The Android build uses JDK 17.
+
+From `mobile/` in PowerShell:
+
+```powershell
+$env:ANDROID_HOME = (Resolve-Path ..\out\android-sdk).Path
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:GRADLE_USER_HOME = (Resolve-Path ..\out\gradle).Path
+```
+
+From `mobile/` in macOS or Linux:
+
+```bash
+export ANDROID_HOME="$(cd .. && pwd)/out/android-sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export GRADLE_USER_HOME="$(cd .. && pwd)/out/gradle"
+```
+
+`out/` is generated and ignored by Git, so the SDK must be present in this checkout before using
+these commands. Build a release APK from `mobile/android/` with
+`.\gradlew.bat :app:assembleRelease` on Windows or `./gradlew :app:assembleRelease` on macOS/Linux.
+
 ## Start Desktop Orca
 
 From the repository root:

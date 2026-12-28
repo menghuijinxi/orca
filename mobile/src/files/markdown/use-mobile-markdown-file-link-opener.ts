@@ -4,6 +4,7 @@ import { isRuntimePathAbsolute } from '../../../../src/shared/file-access/cross-
 import type { ExecutionHostId } from '../../../../src/shared/execution-host/execution-host'
 import { translate } from '../../i18n/mobile-i18n'
 import { splitFilePathLineSuffix } from '../../components/markdown/links/markdown-file-path-detection'
+import { useMobileFileLinkDownload } from '../use-mobile-file-link-download'
 import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-operations'
 import type {
   MobileFilePreviewHref,
@@ -22,7 +23,7 @@ function linkScopeKey(linkParams: MobileFilePreviewRouteParams | null): string {
 export function useMobileMarkdownFileLinkOpener({
   client,
   linkParams,
-  pushPreviewRoute,
+  pushPreviewRoute: pushPreview,
   onOpenFailed
 }: {
   client: MobileFilePreviewRpcSender | null | undefined
@@ -31,6 +32,39 @@ export function useMobileMarkdownFileLinkOpener({
   onOpenFailed: (message: string) => void
 }): (pathText: string) => void {
   const scopeKey = linkScopeKey(linkParams)
+  const tryDownload = useMobileFileLinkDownload(scopeKey, onOpenFailed)
+  const pushPreviewRoute = useCallback(
+    (href: MobileFilePreviewHref) => {
+      const params = href.params
+      const target =
+        params.source === 'worktree' && params.relativePath
+          ? { worktreeId: params.worktreeId, relativePath: params.relativePath }
+          : params.source === 'terminalArtifact' && params.absolutePath && params.grantId
+            ? {
+                source: 'terminalArtifact' as const,
+                worktreeId: params.worktreeId,
+                absolutePath: params.absolutePath,
+                grantId: params.grantId,
+                ...(params.terminal ? { terminal: params.terminal } : {}),
+                ...(params.pathText ? { pathText: params.pathText } : {}),
+                ...(params.cwd ? { cwd: params.cwd } : {}),
+                ...(params.nativeChatTab && params.nativeChatSession
+                  ? {
+                      nativeChatTab: params.nativeChatTab,
+                      nativeChatSession: params.nativeChatSession
+                    }
+                  : {})
+              }
+            : params.source === 'chatAttachment' && params.absolutePath
+              ? { attachmentPath: params.absolutePath }
+              : null
+      if (target && tryDownload(target)) {
+        return
+      }
+      pushPreview(href)
+    },
+    [pushPreview, tryDownload]
+  )
   const mountedRef = useRef(true)
   const requestSeqRef = useRef(0)
   const committedScopeRef = useRef({ scopeKey, client })

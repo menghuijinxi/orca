@@ -2,7 +2,7 @@ import { Alert, Platform, ToastAndroid } from 'react-native'
 import type { File as FsFile } from 'expo-file-system'
 import { createFileDownloadProgress } from '../../../../src/shared/file-content/file-download-progress'
 import { saveOrcaDownload, shareFile } from '../../../modules/orca-mobile-web-shell/src/index'
-import { fileShareParamsSchema } from '../../mobile-web-shell/bridge/native-capabilities/bridge-native-verbs'
+import { fileShareParamsSchema } from '../../mobile-web-shell/bridge/native-capabilities/bridge-file-share-verb'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { createNativeHostFileHandoff } from '../host-file-handoff/native-host-file-handoff'
 

@@ -8,6 +8,7 @@ import { hostStackRouteHref } from '../../navigation/host-stack-navigation'
 import { useWorkspaceExecutionHost } from '../../navigation/workspace-execution-host'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
 import { triggerSelection } from '../../platform/haptics/haptics'
+import { useMobileFileLinkDownload } from '../use-mobile-file-link-download'
 import { openMobileFileTap, type FileTapSessionTab } from './mobile-file-tap-open'
 import { resolveTerminalFileTapFailure } from './mobile-file-tap-fallback'
 import { mobileSessionRouteTarget } from '../../session/mobile-session-route'
@@ -74,12 +75,18 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
   const router = useWorkspaceRouteHandoff()
   const routerRef = useRef(router)
   const executionHost = useWorkspaceExecutionHost()
+  const tryDownload = useMobileFileLinkDownload(
+    JSON.stringify([hostId, executionHost, worktreeId]),
+    reportChatTapFailure
+  )
+  const downloadRef = useRef(tryDownload)
   const authorityRef = useRef(createClientAuthorityEpoch())
   const optionsRef = useRef(options)
   const activationSeqRef = useRef(0)
 
   useLayoutEffect(() => {
     routerRef.current = router
+    downloadRef.current = tryDownload
     authorityRef.current.update({ client, hostId, executionHost, worktreeId })
     optionsRef.current = {
       activeHandleRef,
@@ -124,6 +131,7 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
     reportChatTapFailure,
     switchSessionTab,
     terminalCwdRef,
+    tryDownload,
     worktreeId,
     worktreeName
   ])
@@ -156,6 +164,7 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
         terminalHandle: handle,
         cwd: current.terminalCwdRef.current.get(handle) ?? null,
         candidates,
+        tryDownload: downloadRef.current,
         pushPreviewRoute: (href) => routerRef.current.push(href),
         triggerOpenFeedback: triggerSelection,
         fetchSessionTabs: current.fetchSessionTabs,
@@ -204,6 +213,9 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
     const current = optionsRef.current
     if (current.structuredAttachments && isChatAttachmentStorePath(pathText)) {
       ++activationSeqRef.current
+      if (downloadRef.current({ attachmentPath: pathText })) {
+        return
+      }
       routerRef.current.push(
         createMobileFilePreviewHref({
           hostId: current.hostId,
@@ -234,6 +246,7 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
         nativeChatSessionId && nativeChatTabId
           ? { tabId: nativeChatTabId, sessionId: nativeChatSessionId }
           : null,
+      tryDownload: downloadRef.current,
       pushPreviewRoute: (href) => routerRef.current.push(href),
       // Chat only: terminal output is full of bare directory paths, so a mis-tap there would jump workspaces.
       openWorkspace: (linkedWorktreeId) =>

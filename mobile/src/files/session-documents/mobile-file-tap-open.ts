@@ -17,6 +17,11 @@ import {
 import { isRendererUnavailableReply } from '../../transport/rpc/renderer-unavailable-reply'
 import type { UnvalidatedRpcRequestPort } from '../../transport/rpc/unvalidated-rpc-request-port'
 import type { RpcResponse } from '../../transport/rpc/rpc-wire-types'
+import type { BridgeFileShareParams } from '../../mobile-web-shell/bridge/native-capabilities/bridge-file-share-verb'
+import {
+  terminalArtifactFilePreviewHref,
+  terminalArtifactFileShareTarget
+} from './mobile-file-tap-download-target'
 
 export type { FileTapSessionTab }
 
@@ -44,6 +49,7 @@ export type OpenMobileFileTapOptions<T extends FileTapSessionTab> = {
   nativeChatContext?: RuntimeNativeChatFileContext | null
   // Every reading of the tapped text; like desktop, the longest that exists opens.
   candidates: readonly ParsedFileLinkLocation[]
+  tryDownload?: (target: BridgeFileShareParams) => boolean
   pushPreviewRoute: (href: ReturnType<typeof createMobileFilePreviewHref>) => void
   triggerOpenFeedback: () => void
   fetchSessionTabs: () => Promise<void>
@@ -226,34 +232,31 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
     return
   }
   const resolvedWorktreeId = resolved.worktree?.trim() || options.worktreeId
-  const resolvedWorktree = `id:${resolvedWorktreeId}`
   const resolvedWorktreeName =
     resolvedWorktreeId === options.worktreeId ? options.worktreeName : undefined
 
   if (resolved.openTarget?.kind === 'absolute-file') {
     options.triggerOpenFeedback()
+    const artifact = {
+      worktreeId: resolvedWorktreeId,
+      absolutePath: resolved.openTarget.absolutePath,
+      grantId: resolved.openTarget.grantId,
+      terminalHandle: options.terminalHandle,
+      pathText: target.pathText,
+      cwd: options.cwd,
+      nativeChatContext: options.nativeChatContext
+    }
+    if (options.tryDownload?.(terminalArtifactFileShareTarget(artifact))) {
+      return
+    }
     options.pushPreviewRoute(
-      createMobileFilePreviewHref({
+      terminalArtifactFilePreviewHref({
+        ...artifact,
         hostId: options.hostId,
-        worktreeId: resolvedWorktreeId,
-        source: 'terminalArtifact',
-        absolutePath: resolved.openTarget.absolutePath,
-        grantId: resolved.openTarget.grantId,
-        pathText: target.pathText,
-        ...(options.cwd && options.cwd.trim().length > 0 ? { cwd: options.cwd } : {}),
-        ...(options.terminalHandle && options.terminalHandle.trim().length > 0
-          ? { terminal: options.terminalHandle }
-          : {}),
-        ...(options.nativeChatContext
-          ? {
-              nativeChatTab: options.nativeChatContext.tabId,
-              nativeChatSession: options.nativeChatContext.sessionId
-            }
-          : {}),
-        name: displayNameFromPath(resolved.openTarget.absolutePath),
-        ...(target.line !== null ? { line: String(target.line) } : {}),
-        ...(target.column !== null ? { column: String(target.column) } : {}),
-        ...(resolvedWorktreeName ? { worktreeName: resolvedWorktreeName } : {})
+        name: displayNameFromPath(artifact.absolutePath),
+        line: target.line,
+        column: target.column,
+        worktreeName: resolvedWorktreeName
       })
     )
     return
@@ -263,11 +266,14 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
     resolved.openTarget?.kind === 'worktree-file'
       ? resolved.openTarget.relativePath
       : resolved.relativePath
-  if (!openedPath) {
+  if (!openedPath || resolved.openTarget?.kind === 'unsupported') {
     reportOpenFailure(options, { kind: 'failed', pathText: target.pathText, resolved: true })
     return
   }
   options.triggerOpenFeedback()
+  if (options.tryDownload?.({ worktreeId: resolvedWorktreeId, relativePath: openedPath })) {
+    return
+  }
   const pushWorktreePreview = (): void =>
     options.pushPreviewRoute(
       createMobileFilePreviewHref({
@@ -287,7 +293,7 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
   }
   const openResponse = await fileTapOpenRun.request(
     options.client,
-    { worktree: resolvedWorktree, relativePath: openedPath },
+    { worktree: `id:${resolvedWorktreeId}`, relativePath: openedPath },
     { timeoutMs: 15_000 }
   )
   // Why: a host with no desktop window opens no editor tabs; the preview route reads the file through files.read.
