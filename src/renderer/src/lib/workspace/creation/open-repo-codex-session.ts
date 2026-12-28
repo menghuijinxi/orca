@@ -9,6 +9,7 @@ import {
 import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import { resumeAiVaultSessionInNewChat } from '@/lib/agent-session/resume/history/ai-vault-session-resume-in-chat-launch'
 import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import { selectWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
 import { translate } from '@/i18n/i18n'
 
@@ -41,14 +42,12 @@ export function parseCodexThreadReference(value: string): string | null {
   return CODEX_THREAD_ID.test(threadId) ? threadId.toLowerCase() : null
 }
 
-export async function openRepoCodexSession(repo: Repo, threadId: string) {
-  const state = useAppStore.getState()
+function findProjectWorkspace(repo: Repo) {
   const executionHostId = getRepoExecutionHostId(repo)
   const mainWorktreeId = getRepoMainWorktreeId(repo)
-  const worktrees = selectWorktreesByRepo(state)[repo.id] ?? []
-  const worktree =
-    state.getKnownWorktreeById(mainWorktreeId, executionHostId) ??
-    worktrees.find(
+  return (
+    appStoreActions.getKnownWorktreeById(mainWorktreeId, executionHostId) ??
+    selectWorktreesByRepo(useAppStore.getState())[repo.id]?.find(
       (candidate) =>
         candidate.hostId === executionHostId &&
         !candidate.isBare &&
@@ -56,7 +55,17 @@ export async function openRepoCodexSession(repo: Repo, threadId: string) {
         (worktreeIdsEqual(candidate.id, mainWorktreeId) ||
           (isFolderRepo(repo) && worktreeIdsShareCheckout(candidate.id, mainWorktreeId)))
     )
-  if (!worktree || worktree.isBare || worktree.isArchived) {
+  )
+}
+
+export async function openRepoCodexSession(repo: Repo, threadId: string) {
+  const executionHostId = getRepoExecutionHostId(repo)
+  let worktree = findProjectWorkspace(repo)
+  if ((!worktree || worktree.unverified) && !isFolderRepo(repo)) {
+    await appStoreActions.fetchWorktrees(repo.id, { executionHostId })
+    worktree = findProjectWorkspace(repo)
+  }
+  if (!worktree || worktree.unverified || worktree.isBare || worktree.isArchived) {
     return {
       ok: false as const,
       message: translate(

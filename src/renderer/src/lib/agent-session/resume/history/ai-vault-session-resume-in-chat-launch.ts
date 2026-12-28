@@ -16,7 +16,10 @@ import {
 } from '@/lib/agent-session/structured-agent-session-provisional-tab'
 import { admitStructuredLaunchOnHost } from '@/lib/agent-session/launch/structured-agent-session-host-admission'
 import { toRuntimeWorktreeSelector } from '@/runtime/rpc/targets/runtime-worktree-selector'
-import { resumeFailureMessage } from './ai-vault-session-launch-feedback'
+import {
+  projectResumeUnconfirmedMessage,
+  resumeFailureMessage
+} from './ai-vault-session-launch-feedback'
 import { activateAiVaultStructuredSession } from '@/lib/agent-session/open/activate-ai-vault-structured-session'
 import { structuredLaunchConversationOwner } from '@/lib/agent-session/launch/structured-agent-session-launch-failure'
 import { workspaceHasSleepingAgentSessions } from '@/lib/workspace/activation/worktree-agent-activation-gate'
@@ -50,7 +53,7 @@ export function activateAiVaultResumeWorkspace(
 }
 
 type AiVaultSessionResumeReference = Pick<AiVaultSession, 'executionHostId' | 'sessionId'> &
-  ({ prepared: true } | { source: 'project' })
+  ({ prepared: true; source?: 'project' } | { source: 'project' })
 
 type ResumeResult = { ok: true } | { ok: false; message?: string }
 
@@ -97,8 +100,22 @@ export async function resumeAiVaultSessionInNewChat(
       !replacing && !('prepared' in session) && agentActionSender(worktreeId, executionHostId)
     if (send) {
       const { sessionId } = await prepared
-      const sent = await send({ action: 'resume', agent: rowAgent, sessionId }, requestId)
-      return { ok: sent }
+      let message: string | undefined
+      const sent = await send(
+        {
+          action: 'resume',
+          agent: rowAgent,
+          sessionId,
+          source: fromProject ? 'project' : undefined
+        },
+        requestId,
+        fromProject
+          ? (reason, timeout) => {
+              message = timeout ? projectResumeUnconfirmedMessage() : reason
+            }
+          : undefined
+      )
+      return sent ? { ok: true } : { ok: false, message }
     }
     const intent = replacing ? undefined : watchChatOpenIntent()
     try {
@@ -196,9 +213,15 @@ export async function resumeAiVaultSessionInNewChat(
       }
       const handled = replacing?.onSettled(settlement) === true
       if (settlement.kind !== 'failed') {
+        if (fromProject && settlement.kind === 'visibility-unknown') {
+          return { ok: false, message: projectResumeUnconfirmedMessage() }
+        }
+        if (fromProject) {
+          return { ok: settlement.kind === 'structured' }
+        }
         return { ok: settlement.kind !== 'cancelled' }
       }
-      if (settlement.notified || handled) {
+      if ((settlement.notified && !fromProject) || handled) {
         return { ok: false }
       }
       const owner = !replacing && structuredLaunchConversationOwner(settlement.error)
@@ -213,7 +236,7 @@ export async function resumeAiVaultSessionInNewChat(
             { retry: openOwner, onSuperseded: dropChat },
             workspaceOwner.target
           )
-          if (opened) {
+          if (opened || fromProject) {
             dropChat()
           }
           return opened

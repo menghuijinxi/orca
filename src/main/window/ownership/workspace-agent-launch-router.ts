@@ -14,6 +14,8 @@ import { errorMessage } from '../../../shared/errors/error-message'
 
 export const DEFAULT_LAUNCH_READY_TIMEOUT_MS = 10_000
 export const DEFAULT_LAUNCH_DELIVERY_TIMEOUT_MS = 15_000
+// Project resumes acknowledge the host's history import, not just delivery to the window.
+const PROJECT_RESUME_TIMEOUT_MS = 90_000
 export const DEFAULT_LAUNCH_MAX_ATTEMPTS = 4
 export const MAX_SETTLED_LAUNCH_REQUESTS = 512
 
@@ -61,7 +63,6 @@ export function createWorkspaceAgentLaunchRouter(
   deps: WorkspaceAgentLaunchRouterDeps
 ): WorkspaceAgentLaunchRouter {
   const readyTimeoutMs = deps.readyTimeoutMs ?? DEFAULT_LAUNCH_READY_TIMEOUT_MS
-  const deliveryTimeoutMs = deps.deliveryTimeoutMs ?? DEFAULT_LAUNCH_DELIVERY_TIMEOUT_MS
   const maxAttempts = Math.max(1, deps.maxAttempts ?? DEFAULT_LAUNCH_MAX_ATTEMPTS)
   const maxSettledEntries = Math.max(1, deps.maxSettledEntries ?? MAX_SETTLED_LAUNCH_REQUESTS)
 
@@ -110,7 +111,13 @@ export function createWorkspaceAgentLaunchRouter(
         resolve(outcome)
       }
       const unsubscribeGone = target.onceGone(() => settle({ kind: 'gone' }))
-      const timer = setTimeout(() => settle({ kind: 'timeout' }), deliveryTimeoutMs)
+      const { payload } = request
+      const importing =
+        payload.kind === 'foreground' && payload.action === 'resume' && payload.source === 'project'
+      const timeoutMs =
+        deps.deliveryTimeoutMs ??
+        (importing ? PROJECT_RESUME_TIMEOUT_MS : DEFAULT_LAUNCH_DELIVERY_TIMEOUT_MS)
+      const timer = setTimeout(() => settle({ kind: 'timeout' }), timeoutMs)
       timer.unref?.()
       pendingAcks.set(request.requestId, { webContentsId: target.webContentsId, settle })
       try {

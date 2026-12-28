@@ -31,6 +31,7 @@ import { useMarkedSidebarRows } from './use-marked-sidebar-rows'
 import { selectWorktreeListReviewCacheInputs } from './review-cache-inputs'
 import type { WorktreeListProps } from './WorktreeListGate'
 import { SidebarWorktreeListDialogs } from '../rows/ProjectGroupDialogs'
+import { ResumeCodexProvider } from '../rows/ResumeCodexSessionDialog'
 import { SidebarWorktreeListEmptyState } from './EmptyState'
 import { useWorktreeViewportPending, WorktreeViewport } from '../viewport/WorktreeViewport'
 import { selectSidebarCycleOrigin } from '../navigation/sidebar-keyboard-cycle-state'
@@ -395,4 +396,12 @@ const WorktreeList = React.memo(function WorktreeList({
   )
 })
 
-export default WorktreeList
+export default function WorktreeListWithDialogs(
+  props: React.ComponentProps<typeof WorktreeList>
+): React.JSX.Element {
+  return (
+    <ResumeCodexProvider>
+      <WorktreeList {...props} />
+    </ResumeCodexProvider>
+  )
+}

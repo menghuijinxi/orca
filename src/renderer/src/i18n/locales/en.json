@@ -10498,13 +10498,15 @@
           "createWorktree": "Create worktree",
           "resumeCodex": "Continue Codex session",
           "resumeCodexTitle": "Continue a Codex session",
-          "resumeCodexDescription": "Paste a Codex thread link or thread ID to continue it in this project.",
+          "resumeCodexDescription": "Codex history on {{host}}",
           "resumeCodexLabel": "Codex thread",
           "resumeCodexPlaceholder": "codex://threads/...",
           "resumeCodexInvalid": "Enter a valid Codex thread ID or codex://threads link.",
           "resumeCodexFailed": "Could not start the session. Check the project window and try again.",
-          "resumeCodexNotFound": "No saved Codex history found on this host. Check the thread ID and project host.",
-          "resumeCodexConnecting": "Connecting...",
+          "resumeCodexNotFound": "This host has no saved history for that thread. Open the project on the device that holds the Codex history. A link alone does not transfer it.",
+          "resumeCodexOffline": "{{host}} is offline. Reconnect to load Codex history.",
+          "resumeCodexUnconfirmed": "The host did not confirm the restore. Check the project window before trying again.",
+          "resumeCodexConnecting": "Restoring history...",
           "cancel": "Cancel"
         },
         "useWorktreeCardLinkedDetails": {

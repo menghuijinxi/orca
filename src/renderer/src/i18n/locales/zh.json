@@ -9334,13 +9334,15 @@
           "createWorktree": "创建工作树",
           "resumeCodex": "继续 Codex 会话",
           "resumeCodexTitle": "继续 Codex 会话",
-          "resumeCodexDescription": "粘贴 Codex 线程链接或线程 ID，在此项目中继续对话。",
+          "resumeCodexDescription": "查询主机：{{host}}",
           "resumeCodexLabel": "Codex 线程",
           "resumeCodexPlaceholder": "codex://threads/...",
           "resumeCodexInvalid": "请输入有效的 Codex 线程 ID 或 codex://threads 链接。",
           "resumeCodexFailed": "无法启动会话，请检查项目窗口后重试。",
-          "resumeCodexNotFound": "在这台主机上找不到该会话的 Codex 历史记录。请核对线程 ID 和项目所在主机。",
-          "resumeCodexConnecting": "正在连接...",
+          "resumeCodexNotFound": "这台主机上没有找到该线程的历史记录。请在保存了 Codex 历史的设备下打开项目。会话链接本身不会传输记录。",
+          "resumeCodexOffline": "{{host}} 已离线，重新连接后才能读取 Codex 历史记录。",
+          "resumeCodexUnconfirmed": "主机尚未确认恢复结果。请先检查项目所在窗口是否已打开该会话，再决定是否重试。",
+          "resumeCodexConnecting": "正在恢复历史记录...",
           "cancel": "取消"
         },
         "useWorktreeCardLinkedDetails": {

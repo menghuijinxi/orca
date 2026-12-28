@@ -18,7 +18,11 @@ export function agentActionSender(key: string, hostId?: ExecutionHostId, session
     return null
   }
   const workspace = windows.workspaceRefForRenderer(key, hostId)
-  return async (action: ForegroundAgentAction, requestId = createNonSecureContextUuid()) => {
+  return async (
+    action: ForegroundAgentAction,
+    requestId = createNonSecureContextUuid(),
+    onFailure?: (message: string, timeout: boolean) => void
+  ) => {
     const api = window.api.ownership
     const delivery =
       target !== owner
@@ -26,12 +30,18 @@ export function agentActionSender(key: string, hostId?: ExecutionHostId, session
         : api?.launchAgent({ requestId, workspace, payload: { kind: 'foreground', ...action } })
     const result = await delivery?.catch(() => null)
     if (!result?.ok) {
-      toast.error(
+      const message = result && 'message' in result ? result.message : undefined
+      const reason =
+        message ||
         translate(
           'auto.components.automations.AutomationsPage.e1bf9b1512',
           'Workspace is not available.'
         )
-      )
+      if (onFailure) {
+        onFailure(reason, !!result && 'code' in result && result.code === 'timeout')
+      } else {
+        toast.error(reason)
+      }
     }
     return !!result?.ok
   }

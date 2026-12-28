@@ -14,6 +14,13 @@ import { structuredLaunchFailure } from '@/lib/agent-session/launch/structured-a
 import { cliConversationExitGuidance } from './cli-conversation-exit-guidance'
 import { isWorkerTaskOpenRefusal, workerTaskOpenToastMessage } from './cli-chat-resume-worker-guard'
 
+export function projectResumeUnconfirmedMessage(): string {
+  return translate(
+    'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodexUnconfirmed',
+    'The host did not confirm the restore. Check the project window before trying again.'
+  )
+}
+
 export function resumeFailureMessage(
   error: unknown,
   rowAgent: CliConversationRowAgent,
@@ -41,7 +48,7 @@ export function resumeFailureMessage(
     if (fromProject) {
       return translate(
         'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodexNotFound',
-        'No saved Codex history found on this host. Check the thread ID and project host.'
+        'This host has no saved history for that thread. Open the project on the device that holds the Codex history. A link alone does not transfer it.'
       )
     }
     return translate(

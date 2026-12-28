@@ -62,12 +62,21 @@ async function executeOwnerWindowAgentLaunch(
         }
       }
       if (payload.action === 'resume') {
-        void resumeAiVaultSessionInNewChat(
-          { executionHostId: hostId, sessionId: payload.sessionId, prepared: true },
+        const resume = resumeAiVaultSessionInNewChat(
+          {
+            executionHostId: hostId,
+            sessionId: payload.sessionId,
+            prepared: true,
+            source: payload.source
+          },
           payload.agent,
           worktreeId,
           request.requestId
         )
+        if (payload.source === 'project') {
+          return resume
+        }
+        void resume
       } else {
         const options = {
           executionHostId: hostId,

@@ -13,33 +13,70 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useTranslate } from '@/i18n/use-translate'
+import { useAppStoreFields } from '@/store/use-app-store-keys'
+import {
+  EXECUTION_HOST_LABEL_FIELDS,
+  selectExecutionHostDisplayLabel
+} from '@/runtime/hosts/display/execution-host-display-label'
+import { useOfflineRuntimeHostLabel } from '@/runtime/hosts/connections/use-offline-runtime-host'
+import {
+  getRepoExecutionHostId,
+  parseRoutableExecutionHostId
+} from '../../../../../../shared/execution-host/execution-host'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import {
   openRepoCodexSession,
   parseCodexThreadReference
 } from '@/lib/workspace/creation/open-repo-codex-session'
 
-export function ResumeCodexSessionDialog({
+export const ResumeCodexContext = React.createContext<((repo: Repo) => void) | null>(null)
+
+// An activated workspace can scroll its virtualized header out of the list before import settles.
+export function ResumeCodexProvider({
+  children
+}: {
+  children: React.ReactNode
+}): React.JSX.Element {
+  const [repo, setRepo] = useState<Repo | null>(null)
+  return (
+    <ResumeCodexContext.Provider value={setRepo}>
+      {children}
+      {repo ? <ResumeCodexSessionDialog repo={repo} onClose={() => setRepo(null)} /> : null}
+    </ResumeCodexContext.Provider>
+  )
+}
+
+function ResumeCodexSessionDialog({
   repo,
-  open,
-  onOpenChange
+  onClose
 }: {
   repo: Repo
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const hostId = getRepoExecutionHostId(repo)
+  const target = parseRoutableExecutionHostId(hostId)
+  const host = useAppStoreFields(EXECUTION_HOST_LABEL_FIELDS, (state) =>
+    selectExecutionHostDisplayLabel(state, hostId, { t })
+  )
+  const offline = useOfflineRuntimeHostLabel(
+    target?.kind === 'runtime' ? target.environmentId : null
+  )
   const [reference, setReference] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const field = useFieldError(error)
+  const field = useFieldError(
+    offline
+      ? t(
+          'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodexOffline',
+          '{{host}} is offline. Reconnect to load Codex history.',
+          { host: offline }
+        )
+      : error
+  )
   const [submitting, setSubmitting] = useState(false)
-  const close = (): void => {
-    setError(null)
-    onOpenChange(false)
-  }
 
   const submit = async (): Promise<void> => {
-    if (submitting) {
+    if (submitting || offline) {
       return
     }
     const threadId = parseCodexThreadReference(reference)
@@ -61,8 +98,7 @@ export function ResumeCodexSessionDialog({
     try {
       const result = await openRepoCodexSession(repo, threadId)
       if (result.ok) {
-        setReference('')
-        close()
+        onClose()
       } else {
         setError(result.message ?? fallback)
       }
@@ -74,10 +110,10 @@ export function ResumeCodexSessionDialog({
 
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !submitting) {
-          close()
+          onClose()
         }
       }}
     >
@@ -95,11 +131,13 @@ export function ResumeCodexSessionDialog({
               'Continue a Codex session'
             )}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="break-words" aria-live="polite">
             {t(
               'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodexDescription',
-              'Paste a Codex thread link or thread ID to continue it in this project.'
+              'Codex history on {{host}}',
+              { host }
             )}
+            <span className="block break-all">{repo.path}</span>
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -133,21 +171,21 @@ export function ResumeCodexSessionDialog({
           {field.hint}
         </div>
         <DialogFooter>
-          <Button type="button" variant="ghost" disabled={submitting} onClick={close}>
+          <Button type="button" variant="ghost" disabled={submitting} onClick={onClose}>
             {t('auto.components.sidebar.RepoHeaderProjectActionsMenuContent.cancel', 'Cancel')}
           </Button>
           <Button
             type="button"
             className="w-44"
             aria-busy={submitting}
-            disabled={submitting}
+            disabled={submitting || !!offline}
             onClick={() => void submit()}
           >
             {submitting ? <LoadingSpinner className="size-4" /> : null}
             {submitting
               ? t(
                   'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodexConnecting',
-                  'Connecting...'
+                  'Restoring history...'
                 )
               : t(
                   'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodex',

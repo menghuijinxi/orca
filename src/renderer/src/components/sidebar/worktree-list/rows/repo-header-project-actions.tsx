@@ -30,7 +30,7 @@ import {
   getProjectHeaderWindowEntries,
   type ResolvedProjectWindowEntry
 } from './RepoHeaderWindowMenuItems'
-import { ResumeCodexSessionDialog } from './ResumeCodexSessionDialog'
+import { ResumeCodexContext } from './ResumeCodexSessionDialog'
 
 const LazyRepoHeaderProjectActionsMenuContent = lazyWithLocalRetry(
   () =>
@@ -82,7 +82,7 @@ export function RepoHeaderMenuScope({
   const [resolvedWindowEntries, setResolvedWindowEntries] = useState<
     readonly ResolvedProjectWindowEntry[] | null
   >(null)
-  const [resumeCodexOpen, setResumeCodexOpen] = useState(false)
+  const resumeCodex = useContext(ResumeCodexContext)
   const hasOpenedContextMenu = useLatchedOpen(open && anchorPoint !== null)
 
   const requestOpen = useCallback(
@@ -160,18 +160,13 @@ export function RepoHeaderMenuScope({
                 actions={actions}
                 createOptions={createOptions}
                 resolvedWindowEntries={resolvedWindowEntries}
-                onResumeCodex={() => setResumeCodexOpen(true)}
+                onResumeCodex={() => resumeCodex?.(repo)}
                 align="start"
                 sideOffset={0}
               />
             ) : null}
           </DropdownMenu>
         ) : null}
-        <ResumeCodexSessionDialog
-          repo={repo}
-          open={resumeCodexOpen}
-          onOpenChange={setResumeCodexOpen}
-        />
       </div>
     </RepoHeaderMenuContext.Provider>
   )
@@ -197,7 +192,7 @@ export const RepoHeaderProjectActionsMenu = React.memo(function RepoHeaderProjec
   const t = useTranslate()
   const scope = useContext(RepoHeaderMenuContext)
   const [localOpen, setLocalOpen] = useState(false)
-  const [resumeCodexOpen, setResumeCodexOpen] = useState(false)
+  const resumeCodex = useContext(ResumeCodexContext)
   const [localResolved, setLocalResolved] = useState<readonly ResolvedProjectWindowEntry[] | null>(
     null
   )
@@ -218,55 +213,48 @@ export const RepoHeaderProjectActionsMenu = React.memo(function RepoHeaderProjec
   const hasOpened = useLatchedOpen(open)
 
   return (
-    <>
-      <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className={REPO_HEADER_ACTION_BUTTON_CLASS}
-                data-repo-header-action=""
-                data-repo-header-actions-menu-trigger=""
-                aria-label={t(
-                  'auto.components.sidebar.WorktreeList.609633a9e6',
-                  'Project actions for {{value0}}',
-                  { value0: label }
-                )}
-                onClick={(event) => event.stopPropagation()}
-                onKeyDown={stopRepoHeaderKeyboardToggle}
-                onPointerDown={handleRepoHeaderActionPointerDown}
-              >
-                <Ellipsis className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={6}>
-            {t('auto.components.sidebar.WorktreeList.2ef41bf9a7', 'Project actions')}
-          </TooltipContent>
-        </Tooltip>
-        {hasOpened ? (
-          <LazyRepoHeaderProjectActionsMenuContent
-            fallback={null}
-            repo={repo}
-            hostRepos={hostRepos}
-            label={label}
-            projectGroups={projectGroups}
-            actions={actions}
-            createOptions={createOptions}
-            resolvedWindowEntries={resolvedWindowEntries}
-            onResumeCodex={() => setResumeCodexOpen(true)}
-          />
-        ) : null}
-      </DropdownMenu>
-      <ResumeCodexSessionDialog
-        repo={repo}
-        open={resumeCodexOpen}
-        onOpenChange={setResumeCodexOpen}
-      />
-    </>
+    <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className={REPO_HEADER_ACTION_BUTTON_CLASS}
+              data-repo-header-action=""
+              data-repo-header-actions-menu-trigger=""
+              aria-label={t(
+                'auto.components.sidebar.WorktreeList.609633a9e6',
+                'Project actions for {{value0}}',
+                { value0: label }
+              )}
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={stopRepoHeaderKeyboardToggle}
+              onPointerDown={handleRepoHeaderActionPointerDown}
+            >
+              <Ellipsis className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" sideOffset={6}>
+          {t('auto.components.sidebar.WorktreeList.2ef41bf9a7', 'Project actions')}
+        </TooltipContent>
+      </Tooltip>
+      {hasOpened ? (
+        <LazyRepoHeaderProjectActionsMenuContent
+          fallback={null}
+          repo={repo}
+          hostRepos={hostRepos}
+          label={label}
+          projectGroups={projectGroups}
+          actions={actions}
+          createOptions={createOptions}
+          resolvedWindowEntries={resolvedWindowEntries}
+          onResumeCodex={() => resumeCodex?.(repo)}
+        />
+      ) : null}
+    </DropdownMenu>
   )
 })
 

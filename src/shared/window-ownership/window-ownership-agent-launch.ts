@@ -116,7 +116,7 @@ export type OwnershipWorktreeCreationPreparePayload = {
 
 export type ForegroundAgentAction =
   | { action: 'fix-checks'; repoId: string; basePrompt: string }
-  | { action: 'resume'; agent: CliConversationRowAgent; sessionId: string }
+  | { action: 'resume'; agent: CliConversationRowAgent; sessionId: string; source?: 'project' }
   | { action: 'view-run'; sessionId: string; environmentId: string | null }
 
 export type OwnershipAgentLaunchPayload =
@@ -194,7 +194,12 @@ function isOwnershipAgentLaunchRequest(raw: unknown): raw is OwnershipAgentLaunc
       case 'fix-checks':
         return isNonEmptyString(payload.repoId) && isNonEmptyString(payload.basePrompt)
       case 'resume':
-        return adoptsCliConversations(payload.agent) && isNonEmptyString(payload.sessionId)
+        return (
+          adoptsCliConversations(payload.agent) &&
+          isNonEmptyString(payload.sessionId) &&
+          (payload.source === undefined ||
+            (payload.source === 'project' && payload.agent === 'codex'))
+        )
       case 'view-run':
         return (
           isNonEmptyString(payload.sessionId) &&
