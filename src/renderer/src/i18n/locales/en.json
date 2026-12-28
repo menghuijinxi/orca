@@ -9966,9 +9966,9 @@
           "header": {
             "create": {
               "state": {
-                "992cfbc44b": "Create new worktree for {{value0}}",
-                "3a70acd808": "Reconnect SSH target before creating workspaces for {{value0}}",
-                "6d022563a8": "Reconnect SSH target before creating workspaces",
+                "992cfbc44b": "Start a new session in {{value0}}",
+                "3a70acd808": "Reconnect SSH target before starting a session in {{value0}}",
+                "6d022563a8": "Reconnect SSH target before starting a session",
                 "62e71f2d5d": "Create workspace for {{value0}}"
               }
             }
@@ -10493,6 +10493,18 @@
         "repoHeaderProjectActions": {
           "hideNonOrcaWorktrees": "Hide non-Orca worktrees",
           "showHiddenWorktrees": "Show hidden worktrees"
+        },
+        "RepoHeaderProjectActionsMenuContent": {
+          "createWorktree": "Create worktree",
+          "resumeCodex": "Continue Codex session",
+          "resumeCodexTitle": "Continue a Codex session",
+          "resumeCodexDescription": "Paste a Codex thread link or thread ID to continue it in this project.",
+          "resumeCodexLabel": "Codex thread",
+          "resumeCodexInvalid": "Enter a valid Codex thread ID or codex://threads link.",
+          "resumeCodexFailed": "Could not start the session. Check the project window and try again.",
+          "resumeCodexNotFound": "No saved Codex history found on this host. Check the thread ID and project host.",
+          "resumeCodexConnecting": "Connecting...",
+          "cancel": "Cancel"
         },
         "useWorktreeCardLinkedDetails": {
           "issueUnavailable": "Issue details unavailable",

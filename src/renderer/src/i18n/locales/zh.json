@@ -8784,9 +8784,9 @@
           "header": {
             "create": {
               "state": {
-                "992cfbc44b": "为 {{value0}} 创建新工作树",
-                "3a70acd808": "在为 {{value0}} 创建工作区之前重新连接 SSH 目标",
-                "6d022563a8": "创建工作区之前重新连接 SSH 目标",
+                "992cfbc44b": "在 {{value0}} 中新建会话",
+                "3a70acd808": "在 {{value0}} 中新建会话前重新连接 SSH 主机",
+                "6d022563a8": "新建会话前重新连接 SSH 主机",
                 "62e71f2d5d": "为 {{value0}} 创建工作区"
               }
             }
@@ -9329,6 +9329,18 @@
         "repoHeaderProjectActions": {
           "hideNonOrcaWorktrees": "隐藏非 Orca 工作树",
           "showHiddenWorktrees": "显示隐藏的工作树"
+        },
+        "RepoHeaderProjectActionsMenuContent": {
+          "createWorktree": "创建工作树",
+          "resumeCodex": "继续 Codex 会话",
+          "resumeCodexTitle": "继续 Codex 会话",
+          "resumeCodexDescription": "粘贴 Codex 线程链接或线程 ID，在此项目中继续对话。",
+          "resumeCodexLabel": "Codex 线程",
+          "resumeCodexInvalid": "请输入有效的 Codex 线程 ID 或 codex://threads 链接。",
+          "resumeCodexFailed": "无法启动会话，请检查项目窗口后重试。",
+          "resumeCodexNotFound": "在这台主机上找不到该会话的 Codex 历史记录。请核对线程 ID 和项目所在主机。",
+          "resumeCodexConnecting": "正在连接...",
+          "cancel": "取消"
         },
         "useWorktreeCardLinkedDetails": {
           "issueUnavailable": "议题详情不可用",

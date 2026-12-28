@@ -63,7 +63,9 @@ function moveToGroupFixture(projectGroups: ProjectGroup[]) {
             label="orca"
             projectGroups={projectGroups}
             actions={actions}
+            createOptions={{ pinHost: false }}
             resolvedWindowEntries={null}
+            onResumeCodex={() => {}}
             align="start"
           />
         </DropdownMenu>

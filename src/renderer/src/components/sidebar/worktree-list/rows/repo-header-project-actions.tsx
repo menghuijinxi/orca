@@ -17,6 +17,7 @@ import type {
   Repo,
   WorktreeVisibilityDefaults
 } from '../../../../../../shared/repository/repo-types'
+import { isGitRepoKind } from '../../../../../../shared/repository/repo-kind'
 import { isEventTargetInsideCurrentTarget } from '../../workspace-card/controller/worktree-card-dom-events'
 import { orderHoldListOf } from '../listing/use-order-hold'
 import { REPO_HEADER_ACTION_BUTTON_CLASS } from './repo-header-action-button-class'
@@ -29,6 +30,7 @@ import {
   getProjectHeaderWindowEntries,
   type ResolvedProjectWindowEntry
 } from './RepoHeaderWindowMenuItems'
+import { ResumeCodexSessionDialog } from './ResumeCodexSessionDialog'
 
 const LazyRepoHeaderProjectActionsMenuContent = lazyWithLocalRetry(
   () =>
@@ -64,6 +66,7 @@ export function RepoHeaderMenuScope({
   label,
   projectGroups,
   actions,
+  createOptions,
   children
 }: {
   repo: Repo | null
@@ -71,6 +74,7 @@ export function RepoHeaderMenuScope({
   label: string
   projectGroups: readonly ProjectGroup[]
   actions: RepoHeaderProjectActions
+  createOptions: { pinHost: boolean; hostLocalized?: boolean }
   children: React.ReactNode
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -78,6 +82,7 @@ export function RepoHeaderMenuScope({
   const [resolvedWindowEntries, setResolvedWindowEntries] = useState<
     readonly ResolvedProjectWindowEntry[] | null
   >(null)
+  const [resumeCodexOpen, setResumeCodexOpen] = useState(false)
   const hasOpenedContextMenu = useLatchedOpen(open && anchorPoint !== null)
 
   const requestOpen = useCallback(
@@ -153,13 +158,20 @@ export function RepoHeaderMenuScope({
                 label={label}
                 projectGroups={projectGroups}
                 actions={actions}
+                createOptions={createOptions}
                 resolvedWindowEntries={resolvedWindowEntries}
+                onResumeCodex={() => setResumeCodexOpen(true)}
                 align="start"
                 sideOffset={0}
               />
             ) : null}
           </DropdownMenu>
         ) : null}
+        <ResumeCodexSessionDialog
+          repo={repo}
+          open={resumeCodexOpen}
+          onOpenChange={setResumeCodexOpen}
+        />
       </div>
     </RepoHeaderMenuContext.Provider>
   )
@@ -171,7 +183,8 @@ export const RepoHeaderProjectActionsMenu = React.memo(function RepoHeaderProjec
   hostRepos,
   label,
   projectGroups,
-  actions
+  actions,
+  createOptions
 }: {
   repo: Repo
   /** A header spanning hosts: every copy it shows, which Hide hides together. */
@@ -179,10 +192,12 @@ export const RepoHeaderProjectActionsMenu = React.memo(function RepoHeaderProjec
   label: string
   projectGroups: readonly ProjectGroup[]
   actions: RepoHeaderProjectActions
+  createOptions: { pinHost: boolean; hostLocalized?: boolean }
 }): React.JSX.Element {
   const t = useTranslate()
   const scope = useContext(RepoHeaderMenuContext)
   const [localOpen, setLocalOpen] = useState(false)
+  const [resumeCodexOpen, setResumeCodexOpen] = useState(false)
   const [localResolved, setLocalResolved] = useState<readonly ResolvedProjectWindowEntry[] | null>(
     null
   )
@@ -203,46 +218,55 @@ export const RepoHeaderProjectActionsMenu = React.memo(function RepoHeaderProjec
   const hasOpened = useLatchedOpen(open)
 
   return (
-    <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className={REPO_HEADER_ACTION_BUTTON_CLASS}
-              data-repo-header-action=""
-              data-repo-header-actions-menu-trigger=""
-              aria-label={t(
-                'auto.components.sidebar.WorktreeList.609633a9e6',
-                'Project actions for {{value0}}',
-                { value0: label }
-              )}
-              onClick={(event) => event.stopPropagation()}
-              onKeyDown={stopRepoHeaderKeyboardToggle}
-              onPointerDown={handleRepoHeaderActionPointerDown}
-            >
-              <Ellipsis className="size-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
-        <TooltipContent side="bottom" sideOffset={6}>
-          {t('auto.components.sidebar.WorktreeList.2ef41bf9a7', 'Project actions')}
-        </TooltipContent>
-      </Tooltip>
-      {hasOpened ? (
-        <LazyRepoHeaderProjectActionsMenuContent
-          fallback={null}
-          repo={repo}
-          hostRepos={hostRepos}
-          label={label}
-          projectGroups={projectGroups}
-          actions={actions}
-          resolvedWindowEntries={resolvedWindowEntries}
-        />
-      ) : null}
-    </DropdownMenu>
+    <>
+      <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className={REPO_HEADER_ACTION_BUTTON_CLASS}
+                data-repo-header-action=""
+                data-repo-header-actions-menu-trigger=""
+                aria-label={t(
+                  'auto.components.sidebar.WorktreeList.609633a9e6',
+                  'Project actions for {{value0}}',
+                  { value0: label }
+                )}
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={stopRepoHeaderKeyboardToggle}
+                onPointerDown={handleRepoHeaderActionPointerDown}
+              >
+                <Ellipsis className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" sideOffset={6}>
+            {t('auto.components.sidebar.WorktreeList.2ef41bf9a7', 'Project actions')}
+          </TooltipContent>
+        </Tooltip>
+        {hasOpened ? (
+          <LazyRepoHeaderProjectActionsMenuContent
+            fallback={null}
+            repo={repo}
+            hostRepos={hostRepos}
+            label={label}
+            projectGroups={projectGroups}
+            actions={actions}
+            createOptions={createOptions}
+            resolvedWindowEntries={resolvedWindowEntries}
+            onResumeCodex={() => setResumeCodexOpen(true)}
+          />
+        ) : null}
+      </DropdownMenu>
+      <ResumeCodexSessionDialog
+        repo={repo}
+        open={resumeCodexOpen}
+        onOpenChange={setResumeCodexOpen}
+      />
+    </>
   )
 })
 
@@ -271,6 +295,7 @@ export function RepoHeaderRepoButtons({
         label={label}
         projectGroups={projectGroups}
         actions={actions}
+        createOptions={{ pinHost, hostLocalized }}
       />
       <RepoHeaderCreateWorkspaceButton
         key={`${repo.executionHostId ?? 'local'}:${repo.connectionId ?? ''}`}
@@ -300,6 +325,15 @@ export const RepoHeaderCreateWorkspaceButton = React.memo(function RepoHeaderCre
   const t = useTranslate()
   const sshGate = useRepoSshGate(repo)
   const createState = getRepoHeaderCreateState({ repo, label, sshGate }, t)
+  const onCreate = (): void => {
+    if (isGitRepoKind(repo)) {
+      void import('@/lib/workspace/creation/open-repo-session').then(({ openRepoSession }) =>
+        openRepoSession(repo)
+      )
+      return
+    }
+    onCreateForRepo(repo, { pinHost, hostLocalized })
+  }
   const fallbackLabel = t(
     'auto.components.sidebar.WorktreeList.bb85cd86ba',
     'Create workspace for {{value0}}',
@@ -343,7 +377,7 @@ export const RepoHeaderCreateWorkspaceButton = React.memo(function RepoHeaderCre
             onClick={(event) => {
               event.preventDefault()
               event.stopPropagation()
-              onCreateForRepo(repo, { pinHost, hostLocalized })
+              onCreate()
             }}
           >
             <Plus className="size-3" />

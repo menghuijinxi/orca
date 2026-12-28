@@ -6,7 +6,10 @@ import { RepoForkIndicator } from '@/components/repo/repo-fork-indicator'
 import { getRepoForkParent } from '../../../../../../shared/project/host-setup/repo-fork-parent'
 
 import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
-import type { GroupHeaderRow } from '../../../../../../shared/sidebar-list/row-types'
+import {
+  isSingleHostProjectHeader,
+  type GroupHeaderRow
+} from '../../../../../../shared/sidebar-list/row-types'
 import { PINNED_GROUP_KEY } from '../../../../../../shared/sidebar-list/sections/group-keys'
 import { getWorkspaceStatusFromGroupKey } from '../../../../../../shared/workspace/status/workspace-statuses'
 import { translateWorkspaceStatusHeaderLabel } from '../../workspace-status/presentation/workspace-board-status-label'
@@ -137,6 +140,10 @@ export function renderWorktreeSectionHeaderRow(
           label={label}
           projectGroups={ctx.projectGroups}
           actions={ctx.projectActions}
+          createOptions={{
+            pinHost: isSingleHostProjectHeader(row),
+            hostLocalized: row.hostId !== undefined
+          }}
         >
           <div
             id={getWorktreeOptionId(row.key)}

@@ -4,7 +4,10 @@ import {
   Eye,
   EyeOff,
   FolderInput,
+  FolderOpen,
+  GitBranch,
   FolderTree,
+  MessageSquareReply,
   Shapes,
   SlidersHorizontal,
   Trash2
@@ -28,6 +31,15 @@ import type {
   WorktreeVisibilityDefaults
 } from '../../../../../../shared/repository/repo-types'
 import { isGitRepoKind } from '../../../../../../shared/repository/repo-kind'
+import {
+  getRepoExecutionHostId,
+  parseRoutableExecutionHostId
+} from '../../../../../../shared/execution-host/execution-host'
+import {
+  getRevealInFileManagerLabel,
+  revealInFileManager
+} from '@/lib/files/os-open/reveal-in-file-manager'
+import { isRevealOrEditorOpenBlocked } from '@/lib/files/os-open/local-path-open-guard'
 import {
   effectiveExternalWorktreeVisibility,
   isLegacyRepoForExternalWorktreeVisibility
@@ -69,7 +81,9 @@ export function RepoHeaderProjectActionsMenuContent({
   label,
   projectGroups,
   actions,
+  createOptions,
   resolvedWindowEntries,
+  onResumeCodex,
   align = 'end',
   sideOffset = 6
 }: {
@@ -78,11 +92,15 @@ export function RepoHeaderProjectActionsMenuContent({
   label: string
   projectGroups: readonly ProjectGroup[]
   actions: RepoHeaderProjectActions
+  createOptions: { pinHost: boolean; hostLocalized?: boolean }
   resolvedWindowEntries: readonly ResolvedProjectWindowEntry[] | null
+  onResumeCodex: () => void
   align?: 'start' | 'end'
   sideOffset?: number
 }): React.JSX.Element {
   const t = useTranslate()
+  const ownerHostId = getRepoExecutionHostId(repo)
+  const canResumeCodex = parseRoutableExecutionHostId(ownerHostId)?.kind !== 'ssh'
   const moveChoices = getProjectGroupMoveTargets(projectGroups, repo)
   const moveChoiceHosts = getProjectGroupMoveTargetHosts(projectGroups, moveChoices, repo)
   return (
@@ -98,6 +116,32 @@ export function RepoHeaderProjectActionsMenuContent({
       onClick={stopRepoHeaderMenuEvent}
       onKeyDown={stopRepoHeaderMenuEvent}
     >
+      <DropdownMenuItem
+        disabled={isRevealOrEditorOpenBlocked(ownerHostId)}
+        onSelect={() => void revealInFileManager(repo.path, ownerHostId)}
+      >
+        <FolderOpen className="size-3.5" />
+        {getRevealInFileManagerLabel(t)}
+      </DropdownMenuItem>
+      {canResumeCodex ? (
+        <DropdownMenuItem onSelect={onResumeCodex}>
+          <MessageSquareReply className="size-3.5" />
+          {t(
+            'auto.components.sidebar.RepoHeaderProjectActionsMenuContent.resumeCodex',
+            'Continue Codex session'
+          )}
+        </DropdownMenuItem>
+      ) : null}
+      {isGitRepoKind(repo) ? (
+        <DropdownMenuItem onSelect={() => actions.onCreateForRepo(repo, createOptions)}>
+          <GitBranch className="size-3.5" />
+          {t(
+            'components.sidebar.RepoHeaderProjectActionsMenuContent.createWorktree',
+            'Create worktree'
+          )}
+        </DropdownMenuItem>
+      ) : null}
+      <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={() => actions.onOpenRepoSettings(repo.id)}>
         <SlidersHorizontal className="size-3.5" />
         {t('auto.components.sidebar.WorktreeList.2cdffbc728', 'Project Settings')}

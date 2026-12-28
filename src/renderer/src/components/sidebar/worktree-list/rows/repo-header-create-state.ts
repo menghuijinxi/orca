@@ -44,11 +44,11 @@ export function getRepoHeaderCreateState(
       disabled: true,
       tooltip: t(
         'auto.components.sidebar.repo.header.create.state.6d022563a8',
-        'Reconnect SSH target before creating workspaces'
+        'Reconnect SSH target before starting a session'
       ),
       ariaLabel: t(
         'auto.components.sidebar.repo.header.create.state.3a70acd808',
-        'Reconnect SSH target before creating workspaces for {{value0}}',
+        'Reconnect SSH target before starting a session in {{value0}}',
         { value0: input.label }
       ),
       requiresSshReconnect: true
@@ -59,12 +59,12 @@ export function getRepoHeaderCreateState(
     disabled: false,
     tooltip: t(
       'auto.components.sidebar.repo.header.create.state.992cfbc44b',
-      'Create new worktree for {{value0}}',
+      'Start a new session in {{value0}}',
       { value0: input.label }
     ),
     ariaLabel: t(
       'auto.components.sidebar.repo.header.create.state.992cfbc44b',
-      'Create new worktree for {{value0}}',
+      'Start a new session in {{value0}}',
       { value0: input.label }
     ),
     requiresSshReconnect: false
