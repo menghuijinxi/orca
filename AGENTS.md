@@ -16,6 +16,10 @@ CI runs everything on every push, and this machine is shared with other agents. 
 
 [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) maps the processes, what each owns, and where new code goes.
 
+# Local packaging
+
+- Follow [`docs/LOCAL-PACKAGING.md`](./docs/LOCAL-PACKAGING.md) for the repeatable Windows desktop and Android test-package delivery workflow.
+
 # Repo Rules
 
 - **Do not add tests by default, including for bug fixes.** Prove the change by running it (app via CDP screenshot, CLI, script).
