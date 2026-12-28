@@ -22,6 +22,9 @@ export function mobileChatAttachmentPreviewKind(path: string) {
 /** Match the workspace file preview budget so larger document attachments preview cleanly too. */
 const MOBILE_DOCUMENT_ATTACHMENT_MAX_BYTES = 512 * 1024
 
+/** Keep rendered HTML aligned with the workspace and desktop preview ceiling. */
+const MOBILE_HTML_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+
 export type MobileChatAttachmentDocumentContent = {
   content: string
   truncated: boolean
@@ -58,7 +61,11 @@ export async function readMobileChatAttachmentDocument(
   path: string,
   signal?: AbortSignal
 ): Promise<MobileChatAttachmentDocumentContent> {
-  let joined: Uint8Array | undefined
+  const maxBytes =
+    classifyMobileArtifact(path) === 'html'
+      ? MOBILE_HTML_ATTACHMENT_MAX_BYTES
+      : MOBILE_DOCUMENT_ATTACHMENT_MAX_BYTES
+  const parts: Uint8Array[] = []
   let offset = 0
   let size = 0
   let snapshot: string | undefined
@@ -66,10 +73,7 @@ export async function readMobileChatAttachmentDocument(
 
   do {
     signal?.throwIfAborted()
-    const length = Math.min(
-      MAX_FILE_RANGE_READ_BYTES,
-      MOBILE_DOCUMENT_ATTACHMENT_MAX_BYTES - offset
-    )
+    const length = Math.min(MAX_FILE_RANGE_READ_BYTES, maxBytes - offset)
     const parsed = attachmentTextChunkSchema.safeParse(
       await read(
         {
@@ -104,26 +108,20 @@ export async function readMobileChatAttachmentDocument(
     snapshot = reply.snapshot
     size = reply.size
     eof = reply.eof
-    // The preview cap is two full ranges, so only the second read needs a copy.
-    if (joined) {
-      const combined = new Uint8Array(offset + bytes.length)
-      combined.set(joined)
-      combined.set(bytes, offset)
-      joined = combined
-    } else {
-      joined = bytes
-    }
+    parts.push(bytes)
     offset += bytes.length
-    // Oversized HTML goes straight to paged source, so don't fetch a second preview chunk.
-    if (
-      eof ||
-      (size > MOBILE_DOCUMENT_ATTACHMENT_MAX_BYTES && classifyMobileArtifact(path) === 'html')
-    ) {
+    if (eof) {
       break
     }
-  } while (offset < MOBILE_DOCUMENT_ATTACHMENT_MAX_BYTES)
+  } while (offset < maxBytes)
 
   const truncated = !eof && offset < size
+  const joined = new Uint8Array(offset)
+  let joinedOffset = 0
+  for (const part of parts) {
+    joined.set(part, joinedOffset)
+    joinedOffset += part.byteLength
+  }
   const slice = truncated ? trimIncompleteTrailingUtf8(joined) : joined
   let content: string
   try {

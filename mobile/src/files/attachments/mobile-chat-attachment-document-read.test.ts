@@ -22,6 +22,24 @@ function chunkReader(bytes: Uint8Array, snapshot = SNAPSHOT) {
 }
 
 describe('readMobileChatAttachmentDocument', () => {
+  it('loads a >512 KiB HTML attachment in full for rendered preview', async () => {
+    const full = Buffer.concat([
+      Buffer.alloc(DOCUMENT_PREVIEW_CAP + 4096, 0x61),
+      Buffer.from('</body></html>', 'utf8')
+    ])
+    const { read, requests } = chunkReader(full)
+
+    const result = await readMobileChatAttachmentDocument(read, '/store/u1/report.html')
+
+    expect(result).toEqual({
+      content: full.toString('utf8'),
+      truncated: false,
+      byteLength: full.byteLength,
+      loadedBytes: full.byteLength
+    })
+    expect(requests.length).toBeGreaterThan(2)
+  })
+
   it('pins expectedSnapshot across chunks and trims incomplete trailing UTF-8 on truncation', async () => {
     const prefix = Buffer.alloc(DOCUMENT_PREVIEW_CAP - 6, 0x61)
     const tail = Buffer.from('bcde中fg', 'utf8')
