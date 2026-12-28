@@ -2,7 +2,7 @@
 
 部署、配对和测试步骤见 `TESTING.md`，协议见 `direct-transport.md`，项目级要求见仓库中的 `docs/self-hosted-relay-requirements.md`。程序沿用 `orca-relay-server.exe` 文件名，但仅处理信令，不提供数据中继。不能直连就失败。
 
-当前实现提供独立账号 API、SQLite 存储、一次性设备配对，以及仅用于 ICE/SDP 的 WebSocket 信令通道。认证流程复用 DiffTool 的 `AuthModule`；服务端进程本身使用 C++17。
+当前实现提供独立账号 API、SQLite 存储、同账号设备发现、免登录访客配对和 WebSocket 信令通道。认证流程复用 DiffTool 的 `AuthModule`；服务端进程本身使用 C++17。
 
 ## 本地构建
 
@@ -78,6 +78,13 @@ $env:ORCA_RELAY_WS_BIND = "127.0.0.1"
 - `POST /v1/auth/login`：登录 `{loginName,passwordHash,deviceName,clientKind,remember}`。
 - `POST /v1/auth/session`：用 `{loginCode,deviceName}` 校验会话。
 - `POST /v1/relay/host/register`：登记 `{loginCode,deviceName,hostId}`。
+- `POST /v1/relay/devices`：列出同账号在线主机。提供本机 `hostId` 时排除自身，并返回该主机的访客列表。
+- `POST /v1/relay/guests/create`：在线主机提交 `{loginCode,deviceName,hostId,proof}`，登记 5 分钟内可兑换一次的邀请。
+- `POST /v1/relay/guests/redeem`：访客仅提交 `{proof,deviceName}`，无需登录，返回主机身份、信令地址和可重连的 `pairingToken`。
+- `POST /v1/relay/guests/revoke`：主机所有者按 `hostId` 和 `proof` 撤销访客并断开其信令连接。
+
+旧版跨账号授权 API（不是 Orca P2P 扫码入口）：
+
 - `POST /v1/relay/pairing/create`：主机所有者生成 5 分钟有效的一次性配对码。
 - `POST /v1/relay/pairing/redeem`：另一账号兑换配对码。
 - `POST /v1/relay/pairing/revoke`：主机所有者撤销指定 viewer；已连接 socket 会立即断开。
@@ -86,8 +93,9 @@ $env:ORCA_RELAY_WS_BIND = "127.0.0.1"
 
 ## WebSocket 信令（直连模式）
 
-- 主机：`/v1/signal/host/{hostId}`，首帧 JSON 为 `{"type":"host-auth","hostId":"...","loginCode":"...","deviceName":"..."}`。
+- 主机：`/v1/signal/host/{hostId}`，首帧 JSON 为 `{"type":"host-auth","hostId":"...","publicKeyB64":"...","loginCode":"...","deviceName":"..."}`。
 - viewer：`/v1/signal/client/{hostId}`，首帧 JSON 为 `{"type":"client-auth","hostId":"...","loginCode":"...","deviceName":"...","sessionId":"<随机高熵标识>"}`。`sessionId` 至少 16 个字母/数字/`-`/`_` 字符，每条 viewer socket 必须唯一。
+- 访客使用兑换时的设备名，用 `pairingToken` 替换 `loginCode`，两者不能同时发送。
 - 认证成功返回 `{"type":"relay-hello","ok":true,"transport":"direct-only","serverDataRelay":false,...}`；viewer 的响应会回显 `sessionId`。
 - 后续只允许小型文本信令消息：`offer`、`answer`、`ice-candidate`、`ice-complete`、`direct-ready`、`direct-close`、`keepalive`。除 `keepalive` 外，每条消息都必须带对应 `sessionId`。
 - 信令转发格式为 `{"type":"signal","fromDevice":"...","message":{...}}`。服务端按 `sessionId` 将主机消息定向发给对应 viewer，不再向同一主机的所有手机广播。
@@ -111,7 +119,9 @@ $env:ORCA_SELF_HOSTED_RELAY_DEVICE_NAME = "Orca Desktop"
 
 `ORCA_SELF_HOSTED_RELAY_DEVICE_NAME` 必须与生成登录凭据时的设备名一致；缺省值为 `Orca Desktop`。公网必须使用 `wss://`。启动后桌面日志会打印 `host id` 和信令连接状态。
 
-手机端打开“设置 → 自建账号 · P2P 直连”，填写服务端 HTTPS 地址并登录或注册自建账号。使用主机所有者账号时不需要额外的账号授权码；跨账号访问时，先在主机创建一次性授权码，再在手机设置页兑换。两种情况都需要设备配对。
+主机电脑先登录自建账号。另一台电脑或手机登录同一账号即可从在线列表直连，不需要配对码。访客不需要登录，在“扫码或输入配对码”入口使用主机生成的二维码或 24 位 Orca P2P 配对码即可。只有首次兑换受 5 分钟限制，配对成功后可重连，直到主机撤销授权。
+
+两种方式都由客户端在 WebRTC 直连后自动完成设备级 E2EE 认证。信令凭据不能代替设备身份。两台电脑可以分别从对方的在线列表发起连接。
 
 命令行辅助工具（在源码的 `cloud/apps/self-hosted-relay` 下运行，不随服务端发布）：
 
@@ -122,9 +132,7 @@ $env:ORCA_RELAY_LOGIN_CODE = "<上一步输出的 loginCode>"
 node tools/account-cli.cjs pairing-code https://公网IPv4 <host-id> "Orca Desktop"
 ```
 
-`login` 命令会提示输入密码，也可以通过 `ORCA_RELAY_PASSWORD` 传入。桌面创建配对码后，在手机端登录另一个自建账号并兑换。不要把 `loginCode` 或配对码写入公共日志。
-
-**手机和另一台 PC 仍需通过设备配对获得该电脑的 E2EE 凭据。** 自建账号只负责信令访问，不替代设备身份校验。PC 互看要分别授权两个方向。设备配对链接中的公钥用于识别目标主机，客户端经 WebRTC 发起设备认证。
+`login` 命令会提示输入密码，也可以通过 `ORCA_RELAY_PASSWORD` 传入。`pairing-code` 仅供旧版跨账号授权接口使用，不能作为新版访客配对码。不要把 `loginCode`、访客令牌或配对码写入公共日志。
 
 ## 当前测试范围与未完成项
 
@@ -132,7 +140,8 @@ node tools/account-cli.cjs pairing-code https://公网IPv4 <host-id> "Orca Deskt
 
 - C++ 服务端账号、登录、一次性配对、撤销与会话级 SDP/ICE 信令。
 - Windows 桌面端以进程内 `node-datachannel` 作为 WebRTC 主机及查看端；Android 以 `react-native-webrtc` 作为查看端。两者使用现有 E2EE/RPC，工作区文件可在 Android 上分块下载和重试。
-- 在独立临时数据目录启动服务端，设置 `ORCA_RELAY_TEST_HTTP_URL` 和 `ORCA_RELAY_TEST_WS_URL`，再在源码的 `cloud/apps/self-hosted-relay` 下执行以下验证。脚本会写入测试账号和配对数据，请勿指向生产库。
+
+**本机临时库**：启动独立的测试服务，设置 `ORCA_RELAY_TEST_HTTP_URL` 和 `ORCA_RELAY_TEST_WS_URL`，在源码的 `cloud/apps/self-hosted-relay` 下执行以下验证。`tests/relay-smoke.cjs` 会创建测试账号并进行管理操作，禁止指向已部署的正式服务。
 
 ```powershell
 $env:ORCA_BACKGROUND_LAUNCH = "1"
@@ -140,7 +149,25 @@ node tests/relay-smoke.cjs
 node tools/direct-runtime-smoke.cjs --large-file
 ```
 
-第一项覆盖信令鉴权、会话隔离和 DataChannel 直传。第二项使用加密 RPC、真实端口转发和本地文件分块读取，验证 HTTP、SSE、WebSocket，以及 257 MiB 随机文件断线重连后按偏移续传。测试文件的 RPC 处理器由脚本提供，不是 Android 原生文件界面；真机、公网 NAT、公开证书签发和更新需部署后验证。
+第一项覆盖信令鉴权、会话隔离和 DataChannel 直传。第二项仅在回环地址且未提供账号时自动注册，验证同账号免码发现、免登录访客、加密 RPC、HTTP、SSE、WebSocket 和 257 MiB 随机文件断线续传。文件读取使用脚本注册的 RPC 处理器，不代表 Android 原生文件界面已验收。
+
+**已部署的服务**：只运行第二项，并使用专用普通测试账号。脚本从 `/v1/config` 获取 WSS 地址，拒绝在非本机地址自动注册。正常结束会撤销本轮访客并复查列表，但登录设备和审计记录会保留；进程意外退出时请检查授权，测试完成后可停用该账号。
+
+```powershell
+$env:ORCA_BACKGROUND_LAUNCH = "1"
+$env:ORCA_RELAY_TEST_HTTP_URL = "https://39.99.153.9"
+$credential = Get-Credential -Message "请输入该服务器的专用普通测试账号"
+try {
+  $env:ORCA_RELAY_TEST_LOGIN = $credential.UserName
+  $env:ORCA_RELAY_TEST_PASSWORD = $credential.GetNetworkCredential().Password
+  node tools/direct-runtime-smoke.cjs --large-file
+} finally {
+  Remove-Item Env:ORCA_RELAY_TEST_LOGIN, Env:ORCA_RELAY_TEST_PASSWORD -ErrorAction SilentlyContinue
+  Remove-Variable credential
+}
+```
+
+脚本的两个对端运行在同一台机器。`Enrollment ICE` 仅显示设备注册阶段选中的候选类型，`host` 表示本地候选，`srflx` 表示 STUN 发现的映射候选。使用公网信令不等于流量经过公网，两个本机对端也不能证明不同 NAT 之间可以打洞。
 
 服务端本身提供 HTTP 和 WebSocket，不在 C++ 进程内终止 TLS。公网部署时按 DiffTool 的 IP HTTPS 方案由 Nginx 终止 TLS，Relay 两个后端端口继续只监听 `127.0.0.1`。入站只开放 TCP 80/443；不要把 `8080`/`8081` 直接暴露到公网。
 

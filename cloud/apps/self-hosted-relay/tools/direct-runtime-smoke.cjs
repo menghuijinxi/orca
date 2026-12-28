@@ -8,6 +8,7 @@ const http = require('node:http')
 const net = require('node:net')
 const { once } = require('node:events')
 const { WebSocket, WebSocketServer } = require('ws')
+const { RTCPeerConnection } = require('node-datachannel/polyfill')
 const { RpcDispatcher } = require('../../../../src/main/runtime/rpc/dispatcher.ts')
 const {
   NETWORK_PORT_FORWARD_METHODS
@@ -46,16 +47,20 @@ const {
   desktopDirect
 } = require('../../../../src/shared/remote-runtime/self-hosted/desktop-direct-state.ts')
 const {
-  loginDirectAccount
-} = require('../../../../src/shared/remote-runtime/self-hosted/account-api.ts')
-const {
-  requestAccount
+  loginDirectAccount,
+  requestAccount,
+  serverOrigin
 } = require('../../../../src/shared/remote-runtime/self-hosted/account-api.ts')
 const {
   directEndpoint,
   inviteProof,
+  listDirectDevices,
+  loginProof,
   redeemDirectInvite
 } = require('../../../../src/shared/remote-runtime/self-hosted/direct-access.ts')
+const {
+  SELF_HOSTED_DESKTOP_STUN_URL
+} = require('../../../../src/shared/remote-runtime/self-hosted/direct-peer-session.ts')
 const {
   enrollDirectDevice
 } = require('../../../../src/shared/remote-runtime/self-hosted/direct-enrollment.ts')
@@ -161,10 +166,75 @@ async function checkFile(connection, filePath) {
   }
 }
 
+async function signIn() {
+  const httpUrl = serverOrigin(
+    process.env.ORCA_RELAY_TEST_HTTP_URL ?? 'http://127.0.0.1:18182',
+    'http'
+  )
+  const login = process.env.ORCA_RELAY_TEST_LOGIN
+  const password = process.env.ORCA_RELAY_TEST_PASSWORD
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(httpUrl).hostname)
+  if ((!local || login || password) && !(login && password)) {
+    throw new Error('Provide a dedicated ORCA_RELAY_TEST_LOGIN and ORCA_RELAY_TEST_PASSWORD')
+  }
+  const username = login ?? `desktop-${randomUUID().slice(0, 8)}`
+  const credentials = {
+    httpUrl,
+    loginName: username,
+    password: password ?? randomUUID(),
+    clientKind: 'desktop'
+  }
+  const suffix = randomUUID().slice(0, 8)
+  const owner = await loginDirectAccount({
+    ...credentials,
+    deviceName: `smoke-host-${suffix}`,
+    register: login
+      ? undefined
+      : { username, email: `${username}@example.test`, phone: `${Date.now()}` }
+  })
+  const viewer = await loginDirectAccount({ ...credentials, deviceName: `smoke-viewer-${suffix}` })
+  return { owner, viewer }
+}
+
+function enrollmentSocket(access, hostId) {
+  const peer = new RTCPeerConnection({ iceServers: [{ urls: SELF_HOSTED_DESKTOP_STUN_URL }] })
+  peer.addEventListener('connectionstatechange', () => {
+    if (peer.connectionState === 'connected') {
+      const pair = peer.selectedCandidatePair()
+      if (pair) {
+        console.log(
+          'Enrollment ICE:',
+          pair.local.type,
+          '->',
+          pair.remote.type,
+          pair.remote.transportType
+        )
+      }
+    }
+  })
+  return createDesktopSignalSocket(access, hostId, peer)
+}
+
+async function enroll(host, access, code, deviceRegistry, grant) {
+  const offer = await enrollDirectDevice(host, access, code, 'runtime', randomBytes, () =>
+    enrollmentSocket(access, host.hostId)
+  )
+  const enrolled = deviceRegistry.validateToken(offer.deviceToken)
+  if (!enrolled || enrolled.directGrant !== `${access.websocketUrl}/${grant}`) {
+    throw new Error('E2EE enrollment did not bind the expected direct-only credential')
+  }
+  return {
+    endpoint: directEndpoint(access),
+    hostPublicKeyB64: host.publicKeyB64,
+    credential: { kind: 'token', deviceToken: offer.deviceToken }
+  }
+}
+
 async function run(directory) {
+  const { owner, viewer } = await signIn()
   const deviceRegistry = new DeviceRegistry(directory)
-  const device = deviceRegistry.addDevice('runtime-smoke', 'runtime', 'network')
   const e2eeKeypair = loadOrCreateE2EEKeypair(directory)
+  const hostId = deriveSelfHostedRelayHostId(e2eeKeypair.publicKeyB64)
   const payload = `直连测试-${randomBytes(768 * 1024).toString('base64')}`
   const filePath = join(directory, 'payload.bin')
   const handlers = new Map()
@@ -180,6 +250,7 @@ async function run(directory) {
   const wiring = new MobileSocketWiring({
     deviceRegistry,
     e2eeKeypair,
+    onReady: (socket) => host.markSecureReady(socket.ws),
     onText: async (socket, plaintext, reply, sendBinary) => {
       const request = JSON.parse(plaintext)
       const { connectionId } = socket
@@ -210,33 +281,11 @@ async function run(directory) {
       cleanup.delete(socket?.connectionId)
     }
   })
-  const username = `desktop-${randomUUID().slice(0, 8)}`
-  const credentials = {
-    httpUrl: process.env.ORCA_RELAY_TEST_HTTP_URL ?? 'http://127.0.0.1:18182',
-    loginName: username,
-    password: randomUUID(),
-    clientKind: 'desktop'
-  }
-  const owner = await loginDirectAccount({
-    ...credentials,
-    deviceName: 'smoke-host',
-    register: { username, email: `${username}@example.test`, phone: `${Date.now()}` }
-  })
-  const viewerName = `viewer-${randomUUID().slice(0, 8)}`
-  const guestCredentials = {
-    ...credentials,
-    loginName: viewerName,
-    password: randomUUID(),
-    deviceName: 'smoke-viewer',
-    clientKind: 'mobile',
-    register: { username: viewerName, email: `${viewerName}@example.test`, phone: `${Date.now()}1` }
-  }
-  const viewer = await loginDirectAccount(guestCredentials)
   const online = Promise.withResolvers()
+  let signalFailure
   const host = new SelfHostedRelayHost({
     ...owner,
-    userId: owner.userId,
-    hostId: deriveSelfHostedRelayHostId(e2eeKeypair.publicKeyB64),
+    hostId,
     deviceRegistry,
     e2eeKeypair,
     wiring,
@@ -244,70 +293,88 @@ async function run(directory) {
       if (state === 'connected') {
         online.resolve()
       } else if (state === 'failed') {
-        console.error('Host failed:', detail)
-        online.reject(new Error(detail))
+        signalFailure = new Error(`Host signaling failed: ${detail}`)
+        online.reject(signalFailure)
       }
     }
   })
   const timeout = setTimeout(() => online.reject(new Error('Host registration timeout')), 10000)
+  let invitation
   try {
     host.start()
     await online.promise
+    desktopDirect.set({ ...viewer, server: viewer.httpUrl })
+    const { hosts } = await listDirectDevices(viewer.httpUrl, viewer)
+    const target = hosts.find((entry) => entry.hostId === hostId)
+    assert.ok(target, 'Same-account viewer did not discover the host')
+    const sameAccount = await enroll(target, viewer, '', deviceRegistry, `owner:${owner.userId}`)
+    const status = await sendRemoteRuntimeRequestOnOwnSocket(
+      sameAccount,
+      'runtime.status',
+      {},
+      20000
+    )
+    assert.ok(status.ok && status.result === payload, 'Same-account RPC did not round-trip intact')
+    console.log('Same-account discovery, enrollment without code and encrypted RPC passed')
+    desktopDirect.set(null)
     const code = randomBytes(12).toString('hex')
     const proof = inviteProof(code)
-    await requestAccount(owner.httpUrl, 'relay/guests/create', {
-      loginCode: owner.loginCode,
-      deviceName: owner.deviceName,
-      hostId: deriveSelfHostedRelayHostId(e2eeKeypair.publicKeyB64),
-      proof
-    })
+    const request = { ...loginProof(owner), hostId, proof }
+    await requestAccount(owner.httpUrl, 'relay/guests/create', request)
+    invitation = request
     desktopDirect.invite(proof)
-    const guestAccess = await redeemDirectInvite(code, viewer.deviceName, owner.httpUrl)
-    const offer = await enrollDirectDevice(
-      guestAccess.host,
-      guestAccess.access,
+    const guest = await redeemDirectInvite(code, 'smoke-guest', owner.httpUrl)
+    const connection = await enroll(
+      guest.host,
+      guest.access,
       code,
-      'runtime',
-      (length) => randomBytes(length),
-      () => createDesktopSignalSocket(guestAccess.access, guestAccess.host.hostId)
+      deviceRegistry,
+      `guest:${proof}`
     )
-    const enrolled = deviceRegistry.validateToken(offer.deviceToken)
-    if (!enrolled || enrolled.directGrant !== `${owner.websocketUrl}/guest:${proof}`) {
-      throw new Error('Guest E2EE enrollment did not bind a distinct direct-only credential')
-    }
-    desktopDirect.guests = [guestAccess.access]
-    desktopDirect.set(null)
-    const connection = {
-      endpoint: directEndpoint(guestAccess.access),
-      hostPublicKeyB64: e2eeKeypair.publicKeyB64,
-      credential: { kind: 'token', deviceToken: offer.deviceToken }
-    }
+    desktopDirect.guests = [guest.access]
+    const before = desktopDirect.stats.received
     const result = await sendRemoteRuntimeRequestOnOwnSocket(
       connection,
       'runtime.status',
       {},
       20000
     )
-    if (!result.ok || result.result !== payload || desktopDirect.stats.received < 768 * 1024) {
+    const received = desktopDirect.stats.received - before
+    if (!result.ok || result.result !== payload || received < 768 * 1024) {
       throw new Error('Large encrypted RPC response did not round-trip intact')
     }
     console.log(
-      'Direct encrypted RPC passed:',
+      'Guest encrypted RPC passed:',
       Buffer.byteLength(payload),
       'bytes;',
-      desktopDirect.stats.received,
+      received,
       'P2P bytes'
     )
     await checkWeb(connection)
     if (process.argv.includes('--large-file') || process.env.ORCA_DIRECT_LARGE_FILE === '1') {
       await checkFile(connection, filePath)
     }
+    assert.ifError(signalFailure)
+    console.log(
+      'Total viewer P2P bytes:',
+      desktopDirect.stats.sent,
+      'sent,',
+      desktopDirect.stats.received,
+      'received'
+    )
   } finally {
     clearTimeout(timeout)
     host.stop()
     desktopDirect.set(null)
+    desktopDirect.guests = []
     wiring.dispose()
     deviceRegistry.flushPendingLastSeen()
+    if (invitation) {
+      await requestAccount(owner.httpUrl, 'relay/guests/revoke', invitation)
+      const { guests } = await listDirectDevices(owner.httpUrl, owner, hostId)
+      assert.ok(!guests.some((guest) => guest.proof === invitation.proof))
+      console.log('Test guest revoked')
+    }
   }
 }
 
