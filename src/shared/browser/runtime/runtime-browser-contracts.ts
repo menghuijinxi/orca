@@ -140,6 +140,7 @@ export type BrowserScreencastReadyResult = {
   tab: BrowserTabInfo
   // Echo of `frameAck: 1`: the host holds frames until the viewer acks them.
   frameAck?: true
+  touchInputId?: string
   // Echo of `binaryControl: 1`: the host accepts binary Ack and UpdateViewport control frames on this stream.
   binaryControl?: true
   /** Present only when asked with `pointerEvents: 1`; older hosts omit it. */

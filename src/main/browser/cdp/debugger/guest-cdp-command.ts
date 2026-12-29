@@ -18,6 +18,7 @@ import {
   changeOffscreenPageViewport
 } from '../../backends/offscreen-page-viewport-capture-gate'
 import { withAgentInputInjection } from '../input/agent-input-injection'
+import { guestTouchPreset } from '../input/guest-touch-emulation'
 import { invalidateWheelRouteCache } from '../input/cross-site-frame-wheel-flush'
 import { sendOffscreenPagePointerInput } from '../input/offscreen-frame-pointer-route'
 import {
@@ -91,7 +92,10 @@ export function sendGuestCdpCommand(
         rawParams?.type === 'mouseReleased' ? intent : rawParams,
         sessionId
       )
-      const scaled = scaleGuestCdpInput(guest, rawMethod, rawParams, rawSessionId)
+      const scaled =
+        rawMethod === 'Emulation.setTouchEmulationEnabled' && !rawSessionId && rawParams
+          ? guestTouchPreset(guest, rawParams)
+          : scaleGuestCdpInput(guest, rawMethod, rawParams, rawSessionId)
       const result = trackRemoteCliInput(guest.id, rawMethod, intent, () =>
         guest.debugger.sendCommand(rawMethod, scaled, rawSessionId)
       )

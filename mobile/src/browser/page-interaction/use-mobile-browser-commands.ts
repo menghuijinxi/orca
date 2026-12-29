@@ -27,6 +27,7 @@ import {
 import type { BrowserDialogState } from '../screencast/mobile-browser-stream-events'
 import { useMobileBrowserWheelQueue } from './use-mobile-browser-wheel-queue'
 import { useMobileBrowserPageInputQueue } from './use-mobile-browser-page-input-queue'
+import { useMobileBrowserTouch } from './use-mobile-browser-touch'
 
 const TOUCH_CLICK_RADIUS_DIP = 14
 type SendBrowserRequest = (
@@ -34,8 +35,9 @@ type SendBrowserRequest = (
   options?: { showBusy?: boolean; suppressError?: boolean; timeoutMs?: number }
 ) => Promise<unknown | null>
 
-type MobileBrowserCommandArgs = {
+export type MobileBrowserCommandArgs = {
   client: RpcClient | null
+  touchInputId: string | null
   frameMetadataRef: { current: BrowserScreencastFrameMetadata | null }
   isAppActive?: () => boolean
   layoutRef: { current: BrowserTouchLayout | null }
@@ -64,14 +66,7 @@ export function useMobileBrowserCommands(args: MobileBrowserCommandArgs) {
   const writeClipboard = useMobileBrowserClipboard(onToast, isAppActive)
   const dialogAnswerTokenRef = useRef(0)
   const { commandGenerationRef, commandsMountedRef, sendWheel, retireWheels } =
-    useMobileBrowserWheelQueue({
-      client,
-      frameMetadataRef,
-      layoutRef,
-      pageParams,
-      setError,
-      zoomRef
-    })
+    useMobileBrowserWheelQueue(args)
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
@@ -255,6 +250,7 @@ export function useMobileBrowserCommands(args: MobileBrowserCommandArgs) {
   )
 
   const pageInput = useMobileBrowserPageInputQueue({ sendText, sendKeypress, mountedRef })
+  const touch = useMobileBrowserTouch(args, pageInput, writeClipboard)
 
   const sendPointerClick = useCallback(
     (point: BrowserPoint, button: 'left' | 'right') => {
@@ -310,6 +306,7 @@ export function useMobileBrowserCommands(args: MobileBrowserCommandArgs) {
     pageInput,
     sendDialogCommand,
     sendPointerClick,
+    touch,
     sendWheel,
     retireWheels
   }

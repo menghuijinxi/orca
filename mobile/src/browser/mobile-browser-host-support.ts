@@ -3,11 +3,13 @@ import {
   BROWSER_FLOATING_WORKSPACE_RUNTIME_CAPABILITY,
   BROWSER_MOBILE_STOP_RUNTIME_CAPABILITY,
   BROWSER_PAGE_PROMPTS_RUNTIME_CAPABILITY,
-  BROWSER_STOP_HARD_RELOAD_RUNTIME_CAPABILITY
+  BROWSER_STOP_HARD_RELOAD_RUNTIME_CAPABILITY,
+  BROWSER_TOUCH_RUNTIME_CAPABILITY
 } from '../../../src/shared/browser/runtime/browser-runtime-capabilities'
 
 /** Browser controls the paired host can serve; older hosts lack some, so the phone hides them. */
 export type MobileBrowserHostSupport = {
+  touch: boolean
   certificateTrust: boolean
   /** Older hosts refuse browser.stop from a phone, so Reload never turns into Stop there. */
   stop: boolean
@@ -20,6 +22,7 @@ export type MobileBrowserHostSupport = {
 }
 
 export const NO_MOBILE_BROWSER_HOST_SUPPORT: MobileBrowserHostSupport = {
+  touch: false,
   certificateTrust: false,
   stop: false,
   hardReload: false,
@@ -31,6 +34,7 @@ export function mobileBrowserHostSupport(
   capabilities: readonly string[]
 ): MobileBrowserHostSupport {
   return {
+    touch: capabilities.includes(BROWSER_TOUCH_RUNTIME_CAPABILITY),
     certificateTrust: capabilities.includes(BROWSER_CERTIFICATE_TRUST_RUNTIME_CAPABILITY),
     stop: capabilities.includes(BROWSER_MOBILE_STOP_RUNTIME_CAPABILITY),
     hardReload: capabilities.includes(BROWSER_STOP_HARD_RELOAD_RUNTIME_CAPABILITY),

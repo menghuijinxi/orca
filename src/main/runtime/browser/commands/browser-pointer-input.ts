@@ -1,4 +1,5 @@
 import type { BrowserCommandTargetParams } from './browser-command-contracts'
+import type { BrowserTouchInput } from '../../../../shared/rpc-contract/browser/browser-extras-params'
 import type { RuntimeBrowserCommandTargets } from './browser-command-targets'
 import { clampOptionalNumber } from '../screencast/browser-screencast-budget'
 import type { BrowserMouseModifier } from '../../../browser/cdp/input/cdp-pointer-targets'
@@ -28,6 +29,18 @@ export class RuntimeBrowserPointerInput {
     return this.targets
       .requireAgentBrowserBridge()
       .keyboardInsertText(params.text, target.worktreeId, target.browserPageId)
+  }
+
+  async browserTouch(
+    params: BrowserTouchInput &
+      BrowserCommandTargetParams & {
+        captureClipboard?: StreamedBrowserClipboardCaptureOption
+      }
+  ): Promise<unknown> {
+    const target = await this.targets.resolveBrowserCommandTarget(params)
+    return this.targets
+      .requireAgentBrowserBridge()
+      .touch(params, target.worktreeId, target.browserPageId, params.captureClipboard)
   }
 
   async browserMouseMove(

@@ -108,6 +108,7 @@ const BROWSER_COMMAND_NAMES = [
   'browserIs',
   'browserKeyboardInsertText',
   'browserMouseMove',
+  'browserTouch',
   'browserMouseDown',
   'browserMouseClick',
   'browserMouseUp',

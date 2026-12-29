@@ -1,9 +1,9 @@
-import type { BrowserScreencastResult } from '../../../../shared/browser/runtime/runtime-browser-contracts'
 import { BrowserError } from '../../../browser/browser-error'
 import { randomUUID } from 'node:crypto'
 import { CLEAN_FRAME_CAPTURE_BUDGET_MS } from '../../../browser/cdp/screencast/browser-screencast-clean-frame'
 import { startBrowserScreencast } from '../../../browser/cdp/screencast/browser-screencast-stream'
 import { browserManager } from '../../../browser/guest-lifecycle/manager/browser-manager'
+import { registerStreamedTouchInput } from '../../../browser/cdp/input/streamed-touch-input'
 import { rendererPublicationThrottle } from '../../../window/visibility/renderer-publication-throttle'
 import { mintBrowserScreencastSubscriptionId } from './browser-screencast-subscription-id'
 import {
@@ -16,7 +16,6 @@ import {
 } from './browser-screencast-frame-credit'
 import { INITIAL_SCREENCAST_SUBSCRIBER_DELIVERY } from './browser-screencast-ghost-subscriber-eviction'
 import type { BrowserScreencastSession } from '../../../browser/cdp/screencast/browser-screencast-stream-types'
-import type { RpcBinarySender } from '../../rpc/transports/rpc-binary-sender'
 import type { RuntimeBrowserCommandHost } from '../commands/browser-command-contracts'
 import type { RuntimeBrowserCommandTargets } from '../commands/browser-command-targets'
 import type { RuntimeBrowserTabCatalog } from '../tabs/browser-tab-catalog'
@@ -29,6 +28,7 @@ import { attachScreencastBinaryControl } from './browser-screencast-binary-contr
 import type {
   BrowserScreencastParams,
   BrowserScreencastStartResult,
+  BrowserScreencastViewer,
   ActiveBrowserScreencastSubscriber,
   ActiveBrowserScreencastPage
 } from './browser-screencast-contracts'
@@ -87,13 +87,7 @@ export class RuntimeBrowserScreencasts {
 
   async browserScreencast(
     params: BrowserScreencastParams,
-    stream: {
-      sendBinary: RpcBinarySender
-      registerBinaryMessageHandler?: (handler: (bytes: Uint8Array) => void) => () => void
-      emit?: (event: BrowserScreencastResult) => void
-      pairedDeviceId?: string
-      isBotShare?: boolean
-    }
+    stream: BrowserScreencastViewer
   ): Promise<BrowserScreencastStartResult> {
     if (await this.catalog.resolveClientHostedBrowserPage(params)) {
       throw new BrowserError(
@@ -111,10 +105,8 @@ export class RuntimeBrowserScreencasts {
     const subscriptionId = mintBrowserScreencastSubscriptionId(browserPageId, randomUUID())
     const viewport = normalizeScreencastViewport(params)
     const budget = normalizeScreencastFrameBudget(params)
-    let resolveSubscriberDone!: () => void
-    const subscriberDone = new Promise<void>((resolve) => {
-      resolveSubscriberDone = resolve
-    })
+    const { promise: subscriberDone, resolve: resolveSubscriberDone } =
+      Promise.withResolvers<void>()
     let createdPageStream = false
     await this.guestSwaps.settle(browserPageId)
     let active = this.activeScreencastsByPageId.get(browserPageId)
@@ -276,6 +268,11 @@ export class RuntimeBrowserScreencasts {
     }
     // Retire a reconnected device's old socket only after its replacement successfully joins.
     retireReconnectedScreencastSubscribers(active, subscriptionId, stream.pairedDeviceId, session)
+    const live = () => !active.stopping && active.subscribers.has(subscriptionId)
+    const touchInputId =
+      params.touchInput && viewport.mobile
+        ? registerStreamedTouchInput(guest, subscriberDone, live)
+        : undefined
     return {
       subscriptionId,
       // Flush with ready instead of waiting for the retry tick.
@@ -302,6 +299,7 @@ export class RuntimeBrowserScreencasts {
         format: active.format,
         tab: this.catalog.describeBrowserTab(browserPageId, target.worktreeId),
         ...(subscriber.frameCredit ? { frameAck: true as const } : {}),
+        ...(touchInputId ? { touchInputId } : {}),
         ...(binaryControlRegistered ? { binaryControl: true as const } : {}),
         ...(subscriber.pointerEvents ? { pointer: active.pointer() } : {}),
         ...(subscriber.contextMenus ? { contextMenus: true as const } : {})

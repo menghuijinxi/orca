@@ -61,6 +61,7 @@ export const BROWSER_SITE_FIT_WIDTH_RUNTIME_CAPABILITY = 'browser.site-fit-width
 export const BROWSER_STOP_HARD_RELOAD_RUNTIME_CAPABILITY = 'browser.stop-hard-reload.v1' as const
 // Older hosts refuse browser.stop from a phone, so the phone keeps Reload while a page loads.
 export const BROWSER_MOBILE_STOP_RUNTIME_CAPABILITY = 'browser.mobile-stop.v1' as const
+export const BROWSER_TOUCH_RUNTIME_CAPABILITY = 'browser.touch.v1' as const
 // Older hosts refuse browser.tabCreate in the Floating Workspace, so the phone hides Browser there.
 export const BROWSER_FLOATING_WORKSPACE_RUNTIME_CAPABILITY =
   'browser.floating-workspace.v1' as const
@@ -91,6 +92,7 @@ export const BROWSER_SCREENCAST_LOCAL_STREAM_RUNTIME_CAPABILITY =
 
 // Headless, identity, certificate trust, page zoom, site display, stop/hard reload, find in page, profile switch, audio mute and page prompts are host-conditional, so getStatus adds them itself.
 export const BROWSER_RUNTIME_CAPABILITIES = [
+  BROWSER_TOUCH_RUNTIME_CAPABILITY,
   BROWSER_EXPECT_URL_RUNTIME_CAPABILITY,
   BROWSER_MOUSE_CLICK_EXPECT_URL_CAPABILITY,
   BROWSER_TAB_HISTORY_STATE_RUNTIME_CAPABILITY,

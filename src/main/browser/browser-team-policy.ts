@@ -26,6 +26,7 @@ const HUMAN_VIEWER_BROWSER_RPC_METHODS = new Set<string>([
   'browser.mouseMove',
   'browser.mouseUp',
   'browser.mouseWheel',
+  'browser.touch',
   'browser.dropFiles',
   'browser.viewport',
   'browser.zoom',

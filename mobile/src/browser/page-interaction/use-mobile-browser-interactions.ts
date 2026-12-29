@@ -8,44 +8,23 @@ import {
   type SetStateAction
 } from 'react'
 import { translate } from '../../i18n/mobile-i18n'
-import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import type {
-  BrowserFrameGeometry,
-  BrowserPoint,
-  BrowserTouchLayout,
-  BrowserZoomState
-} from './browser-touch-geometry'
-import type { BrowserDialogState } from '../screencast/mobile-browser-stream-events'
-import type { BrowserPageCommandSend, BrowserPageParams } from './use-mobile-browser-request'
-import type { BrowserScreencastFrameMetadata } from '../screencast/browser-screencast-protocol'
+import type { BrowserFrameGeometry, BrowserPoint, BrowserZoomState } from './browser-touch-geometry'
 import {
   createBrowserPointerController,
   type BrowserPointerController
 } from './browser-pointer-controller'
-import { useMobileBrowserCommands } from './use-mobile-browser-commands'
+import {
+  useMobileBrowserCommands,
+  type MobileBrowserCommandArgs
+} from './use-mobile-browser-commands'
 
 const WHEEL_LINE_HEIGHT_PX = 16
 
-type SendBrowserRequest = (
-  send: BrowserPageCommandSend,
-  options?: { showBusy?: boolean; suppressError?: boolean; timeoutMs?: number }
-) => Promise<unknown | null>
-
-type MobileBrowserInteractionArgs = {
-  client: RpcClient | null
+type MobileBrowserInteractionArgs = MobileBrowserCommandArgs & {
   /** True while a dialog or prompt card covers the page, so touches never reach the page under it. */
   pageCoveredRef: { current: boolean }
   frameGeometry: BrowserFrameGeometry | null
-  frameMetadataRef: { current: BrowserScreencastFrameMetadata | null }
-  isAppActive?: () => boolean
-  layoutRef: { current: BrowserTouchLayout | null }
-  onToast: (message: string, durationMs?: number) => void
-  pageParams: () => BrowserPageParams | null
-  sendBrowserRequest: SendBrowserRequest
-  setDialog: Dispatch<SetStateAction<BrowserDialogState | null>>
-  setError: Dispatch<SetStateAction<string | null>>
   setZoom: Dispatch<SetStateAction<BrowserZoomState>>
-  zoomRef: { current: BrowserZoomState }
 }
 
 function readLocalEventPoint(surface: HTMLElement, event: MouseEvent): BrowserPoint | null {
@@ -73,31 +52,22 @@ export function useMobileBrowserInteractions(args: MobileBrowserInteractionArgs)
     client,
     pageCoveredRef,
     frameGeometry,
-    frameMetadataRef,
-    isAppActive,
     layoutRef,
     onToast,
     pageParams,
-    sendBrowserRequest,
-    setDialog,
-    setError,
     setZoom,
     zoomRef
   } = args
   const [surfaceNode, setSurfaceNode] = useState<HTMLDivElement | null>(null)
-  const { mapTouchPoint, pageInput, sendDialogCommand, sendPointerClick, sendWheel, retireWheels } =
-    useMobileBrowserCommands({
-      client,
-      frameMetadataRef,
-      isAppActive,
-      layoutRef,
-      onToast,
-      pageParams,
-      sendBrowserRequest,
-      setDialog,
-      setError,
-      zoomRef
-    })
+  const {
+    mapTouchPoint,
+    pageInput,
+    sendDialogCommand,
+    sendPointerClick,
+    touch,
+    sendWheel,
+    retireWheels
+  } = useMobileBrowserCommands(args)
 
   const latestRef = useRef({
     frameGeometry,
@@ -154,12 +124,13 @@ export function useMobileBrowserInteractions(args: MobileBrowserInteractionArgs)
   const cancelGesture = useCallback(
     (options?: { suppressUntilRelease?: boolean }) => {
       controller.cancel(options)
+      touch?.cancel()
       retireWheels()
     },
-    [controller, retireWheels]
+    [controller, touch, retireWheels]
   )
 
-  useLayoutEffect(() => () => controller.cancel(), [client, pageParams, controller])
+  useLayoutEffect(() => () => cancelGesture(), [client, pageParams, cancelGesture])
 
   useEffect(() => {
     const surface = surfaceNode
@@ -168,25 +139,49 @@ export function useMobileBrowserInteractions(args: MobileBrowserInteractionArgs)
     }
     const onPointerDown = (event: PointerEvent) => {
       const point = readLocalEventPoint(surface, event)
-      if (!point) {
+      if (!point || pageCoveredRef.current) {
         return
       }
-      const accepted = controller.pointerDown({
-        pointerId: event.pointerId,
-        pointerType: event.pointerType,
-        button: event.button,
-        isPrimary: event.isPrimary,
-        x: point.x,
-        y: point.y,
-        now: Date.now()
-      })
+      const direct = event.pointerType === 'touch' && touch
+      const mapped = direct && mapTouchPoint(point.x, point.y)
+      const accepted = direct
+        ? mapped && direct.down(event.pointerId, mapped, event.isPrimary)
+        : controller.pointerDown({
+            pointerId: event.pointerId,
+            pointerType: event.pointerType,
+            button: event.button,
+            isPrimary: event.isPrimary,
+            x: point.x,
+            y: point.y,
+            now: Date.now()
+          })
       if (accepted) {
+        if (direct) {
+          controller.cancel()
+          retireWheels()
+        }
         try {
           surface.setPointerCapture(event.pointerId)
         } catch {}
       }
     }
+    const routeTouch = (event: PointerEvent, phase: 'move' | 'up'): boolean => {
+      if (!touch || event.pointerType !== 'touch') {
+        return false
+      }
+      const point = readLocalEventPoint(surface, event)
+      const mapped = point && mapTouchPoint(point.x, point.y, { clampToFrame: true })
+      if (mapped && !pageCoveredRef.current) {
+        touch[phase](event.pointerId, mapped)
+      } else {
+        touch.lost(event.pointerId)
+      }
+      return true
+    }
     const onPointerMove = (event: PointerEvent) => {
+      if (routeTouch(event, 'move')) {
+        return
+      }
       if (event.pointerType === 'mouse' && event.buttons === 0) {
         controller.pointerCancel(event.pointerId)
         return
@@ -203,6 +198,9 @@ export function useMobileBrowserInteractions(args: MobileBrowserInteractionArgs)
       })
     }
     const onPointerUp = (event: PointerEvent) => {
+      if (routeTouch(event, 'up')) {
+        return
+      }
       const point = readLocalEventPoint(surface, event)
       if (!point) {
         controller.pointerCancel(event.pointerId)
@@ -216,6 +214,7 @@ export function useMobileBrowserInteractions(args: MobileBrowserInteractionArgs)
       })
     }
     const onPointerCancel = (event: PointerEvent) => {
+      touch?.lost(event.pointerId)
       controller.pointerCancel(event.pointerId)
     }
     const onWindowBlur = () => {
@@ -271,7 +270,16 @@ export function useMobileBrowserInteractions(args: MobileBrowserInteractionArgs)
       surface.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('blur', onWindowBlur)
     }
-  }, [cancelGesture, controller, layoutRef, pageCoveredRef, surfaceNode])
+  }, [
+    cancelGesture,
+    controller,
+    layoutRef,
+    mapTouchPoint,
+    pageCoveredRef,
+    retireWheels,
+    surfaceNode,
+    touch
+  ])
 
   return {
     setViewportSurfaceNode: setSurfaceNode,

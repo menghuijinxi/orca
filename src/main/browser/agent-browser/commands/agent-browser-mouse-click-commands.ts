@@ -1,4 +1,6 @@
 import { BrowserError } from '../../browser-error'
+import type { BrowserTouchInput } from '../../../../shared/rpc-contract/browser/browser-extras-params'
+import { assertTouchViewer, dispatchStreamedTouch } from '../../cdp/input/streamed-touch-input'
 import { sendGuestCdpCommand } from '../../cdp/debugger/guest-cdp-command'
 import {
   cdpMouseModifierMask,
@@ -18,6 +20,7 @@ import { activeRpcBrowserPagePicker } from '../session-routing/person-pick-hold'
 import {
   type StreamedBrowserClipboardCaptureOption,
   armViewerClipboardCapture,
+  runPreparedViewerClipboardCapture,
   beginActiveViewerClipboardCapture
 } from '../../guest-lifecycle/input/browser-streamed-clipboard-rpc'
 import { isCrossSiteFrameUnderPointer } from '../../cdp/input/cross-site-frame-pointer-route'
@@ -34,6 +37,48 @@ export class AgentBrowserMouseClickCommands {
       'browserManager' | 'enqueuePageAction' | 'getWebContents'
     >
   ) {}
+
+  async touch(
+    input: BrowserTouchInput,
+    worktreeId?: string,
+    browserPageId?: string,
+    captureClipboard?: StreamedBrowserClipboardCaptureOption
+  ): Promise<unknown> {
+    const { browserManager } = this.executor
+    const press = input.type === 'touchStart'
+    const activates = press || input.type === 'touchEnd'
+    return this.executor.enqueuePageAction(
+      worktreeId,
+      browserPageId,
+      async (_sessionName, target) => {
+        const guest = this.executor.getWebContents(target.webContentsId)
+        if (!guest || guest.isDestroyed()) {
+          throw new BrowserError('browser_tab_not_found', 'Browser page is no longer available.')
+        }
+        assertTouchViewer(guest, input.touchInputId)
+        const lease = acquireElectronDebugger(guest)
+        let releaseFocus = (): void => {}
+        try {
+          const clip = activates ? captureClipboard : undefined
+          armViewerClipboardCapture(guest, clip)
+          if (press) {
+            await waitForPagePaint(browserManager, guest, guest.id)
+            releaseFocus = await focusPageForPress(browserManager, guest, guest.id)
+            assertTouchViewer(guest, input.touchInputId)
+            browserManager.control.creditPageInput(guest.id)
+            forgetBrowserGuestInputGestures(guest)
+          }
+          return await runPreparedViewerClipboardCapture(guest, clip, () =>
+            dispatchStreamedTouch(guest, input)
+          )
+        } finally {
+          releaseFocus()
+          lease.release()
+        }
+      },
+      { ensureSession: false, blockFileChooser: activates }
+    )
+  }
 
   async mouseClick(
     x: number,

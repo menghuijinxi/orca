@@ -85,6 +85,7 @@ export const TEAMMATE_BROWSER_METHODS = {
     'browser.mouseMove',
     'browser.mouseUp',
     'browser.mouseWheel',
+    'browser.touch',
     'browser.network',
     'browser.pagePromptAnswer',
     'browser.pdf',

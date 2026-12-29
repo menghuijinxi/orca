@@ -6,6 +6,7 @@ import {
   browserPagePromptAnswerReplySchema,
   browserCertificateProceedReplySchema,
   browserCommandUnreadReplySchema,
+  browserTouchReplySchema,
   browserNavigationSettledSchema
 } from './browser-command-reply-schema'
 
@@ -51,6 +52,11 @@ export const browserPointerMove = browserPageCommand('browser.pointer-move', 'br
 export const browserPointerDown = browserPageCommand('browser.pointer-down', 'browser.mouseDown')
 export const browserPointerUp = browserPageCommand('browser.pointer-up', 'browser.mouseUp')
 export const browserPointerWheel = browserPageCommand('browser.pointer-wheel', 'browser.mouseWheel')
+export const browserTouch = browserPageCommandReading(
+  'browser.touch',
+  'browser.touch',
+  rpcResultVariant('browser-touch', browserTouchReplySchema)
+)
 export const browserInsertText = browserPageCommand(
   'browser.insert-text',
   'browser.keyboardInsertText'

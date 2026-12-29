@@ -22,6 +22,7 @@ import {
 } from '../page-interaction/browser-touch-geometry'
 import type { MobileBrowserTab } from '../../session/tabs/mobile-session-tabs'
 import {
+  browserStreamUnavailableReason,
   handleBrowserScreencastEvent,
   readScreencastReady,
   type BrowserDialogState,
@@ -54,6 +55,7 @@ type MobileBrowserStreamArgs = {
   setDialog: Dispatch<SetStateAction<BrowserDialogState | null>>
   /** The host streams page prompts and relays their answers (browser.page-prompts.v1). */
   pagePromptsSupported: boolean
+  touchSupported: boolean
   /** Takes the stream's prompt and download events; true when it handled one. */
   handlePageEvent: (payload: unknown) => boolean
   clearPagePrompt: () => void
@@ -88,6 +90,7 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
     setBusy,
     setDialog,
     pagePromptsSupported,
+    touchSupported,
     handlePageEvent,
     clearPagePrompt,
     setError,
@@ -109,6 +112,7 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
   })
 
   const [frameUri, setFrameUri] = useState(initialFrameUri)
+  const [touchInputId, setTouchInputId] = useState<string | null>(null)
   // A stopped stream sends nothing more, so the last frame stays until the person reconnects.
   const [streamStopped, setStreamStopped] = useState<string | null>(null)
   const [reconnectRequest, setReconnectRequest] = useState(0)
@@ -171,6 +175,7 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
       setFrameMetadata(cachedFrame?.metadata ?? null)
     }
     setDialog(null)
+    setTouchInputId(null)
     // The host replays prompts it still holds to the new stream.
     clearPagePrompt()
     setError(null)
@@ -185,23 +190,13 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
     ) {
       busyRef.current = false
       setBusy(false)
-      if (!binaryScreencastGranted) {
-        // Check app-local limitation before desktop reply; desktop updates cannot change phone build.
-        setError(
-          translate('browser.stream.updateApp', 'Update the Orca app to stream browser tabs here.')
+      setError(
+        browserStreamUnavailableReason(
+          binaryScreencastGranted,
+          screencastSupported,
+          tab.browserPageId
         )
-      } else if (screencastSupported === false) {
-        // Every host new enough to pair streams when it has a browser window, so a refusal means it has none.
-        setError(
-          translate('browser.stream.hostCannotStream', "This host can't stream browser tabs here.")
-        )
-      } else if (screencastSupported === null) {
-        setError(
-          translate('browser.stream.checking', 'Checking desktop browser streaming support.')
-        )
-      } else if (!tab.browserPageId) {
-        setError(translate('browser.stream.pageUnavailable', 'Browser page is not available yet.'))
-      }
+      )
       return
     }
     busyRef.current = true
@@ -236,6 +231,7 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
         page: tab.browserPageId,
         ...streamRequest,
         frameAck: 1,
+        ...(touchSupported && streamRequest.mobile ? { touchInput: 1 } : {}),
         ...(pagePromptsSupported ? { pagePrompts: 1 } : {}),
         clipboardWrites: 1,
         downloads: 1
@@ -246,6 +242,7 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
         }
         const ready = readScreencastReady(payload)
         if (ready) {
+          setTouchInputId(ready.touchInputId ?? null)
           ackScheduler.setSubscriptionId(ready.frameAck === true ? ready.subscriptionId : null)
         }
         if (handlePageEvent(payload)) {
@@ -294,6 +291,7 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
     foregroundVisit,
     handlePageEvent,
     pagePromptsSupported,
+    touchSupported,
     framePacer,
     reconnectRequest,
     resetBrowserZoomState,
@@ -314,6 +312,7 @@ export function useMobileBrowserStream(args: MobileBrowserStreamArgs) {
     reconnectStream: () => setReconnectRequest((current) => current + 1),
     renderedFrameSource,
     sendBrowserRequest,
+    touchInputId,
     streamStopped
   }
 }

@@ -10,6 +10,8 @@ export const browserNavigationSettledSchema = z
   })
   .nullish()
 
+export const browserTouchReplySchema = z.looseObject({ delivered: z.boolean() })
+
 // Twelve other commands inspect refusal only (back/forward/reload, five pointer, two keyboard, two dialog); do not require unread result members.
 export const browserCommandUnreadReplySchema = z.unknown()
 

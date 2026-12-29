@@ -2,6 +2,8 @@ import { defineMethod, defineStreamingMethod, InvalidArgumentError } from '../..
 import { isAgentRpcCaller } from '../../callers/rpc-caller-identity'
 import { isBrowserEngineSidecarLaunch } from '../../callers/browser-engine-sidecar-launch'
 import { BrowserError } from '../../../../browser/browser-error'
+import { resolveViewerClipboardCapture } from '../../../../browser/guest-lifecycle/input/browser-streamed-clipboard-rpc'
+import { BrowserTouch } from '../../../../../shared/rpc-contract/browser/browser-extras-params'
 
 import { BROWSER_UNAVAILABLE_ERROR_CODE } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { runtimeBrowserCommandsFactoryIsAvailable } from '../../../browser/installation/runtime-browser-commands-factory'
@@ -76,6 +78,17 @@ export const BROWSER_SCREENCAST_METHODS = [
           emit
         }
       )
+  }),
+  defineMethod({
+    name: 'browser.touch',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BrowserTouch,
+    handler: async (p, { runtime, caller }) =>
+      runtime.browserTouch({
+        ...p,
+        captureClipboard: resolveViewerClipboardCapture(p, caller)
+      })
   }),
   defineMethod({
     name: 'browser.pagePromptAnswer',

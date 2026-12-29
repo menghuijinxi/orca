@@ -13,6 +13,14 @@ import type { BrowserScreencastFrameCredit } from './browser-screencast-frame-cr
 import type { RpcBinarySender } from '../../rpc/transports/rpc-binary-sender'
 import type { BrowserCommandTargetParams } from '../commands/browser-command-contracts'
 
+export type BrowserScreencastViewer = {
+  sendBinary: RpcBinarySender
+  registerBinaryMessageHandler?: (handler: (bytes: Uint8Array) => void) => () => void
+  emit?: (event: BrowserScreencastResult) => void
+  pairedDeviceId?: string
+  isBotShare?: boolean
+}
+
 export type BrowserScreencastParams = {
   format: 'jpeg' | 'png'
   quality?: number
@@ -26,6 +34,7 @@ export type BrowserScreencastParams = {
   minFrameIntervalMs?: number
   // The viewer acks frames with browser.screencast.ack; `ready` echoes `frameAck: true`.
   frameAck?: 1
+  touchInput?: 1
   // Dedicated viewer sockets opt into binary Ack and UpdateViewport control frames; `ready` echoes `binaryControl: true`.
   binaryControl?: 1
   // The viewer draws the page's cursor and link bubble: `ready.pointer`, then `pointer` events.

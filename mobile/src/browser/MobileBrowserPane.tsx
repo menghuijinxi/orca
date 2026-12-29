@@ -46,7 +46,8 @@ import type { MobileBrowserHostSupport } from './mobile-browser-host-support'
 import { useRouteRelaysCapability } from '../worktree/execution-hosts/workspace-server-context'
 import {
   BROWSER_MOBILE_STOP_RUNTIME_CAPABILITY,
-  BROWSER_PAGE_PROMPTS_RUNTIME_CAPABILITY
+  BROWSER_PAGE_PROMPTS_RUNTIME_CAPABILITY,
+  BROWSER_TOUCH_RUNTIME_CAPABILITY
 } from '../../../src/shared/browser/runtime/browser-runtime-capabilities'
 
 type MobileBrowserPaneProps = {
@@ -108,6 +109,7 @@ export function MobileBrowserPane({
   const [dialog, setDialog] = useState<BrowserDialogState | null>(null)
   const pagePrompts = useMobileBrowserPagePrompts({ client, onToast })
   const relaysPagePrompts = useRouteRelaysCapability(BROWSER_PAGE_PROMPTS_RUNTIME_CAPABILITY)
+  const relaysTouch = useRouteRelaysCapability(BROWSER_TOUCH_RUNTIME_CAPABILITY)
   const [zoom, setZoom] = useState<BrowserZoomState>(DEFAULT_ZOOM)
   // Why: a new id per return, so a leave and return that React batches into one render still restart the stream.
   const [foregroundVisit, setForegroundVisit] = useState<number | null>(
@@ -189,12 +191,14 @@ export function MobileBrowserPane({
     reconnectStream,
     renderedFrameSource,
     sendBrowserRequest,
+    touchInputId,
     streamStopped
   } = useMobileBrowserStream({
     addressFocusedRef,
     binaryScreencastGranted,
     // A desktop relaying to a server must also forward the answers.
     pagePromptsSupported: hostSupport.pagePrompts && relaysPagePrompts,
+    touchSupported: relaysTouch && hostSupport.touch === true,
     handlePageEvent: pagePrompts.handlePageEvent,
     clearPagePrompt: pagePrompts.clearPrompt,
     browserViewMode,
@@ -252,6 +256,7 @@ export function MobileBrowserPane({
   const { setViewportSurfaceNode, cancelGesture, pageInput, sendDialogCommand } =
     useMobileBrowserInteractions({
       client,
+      touchInputId: browserViewMode === 'mobile' && !streamStopped ? touchInputId : null,
       pageCoveredRef,
       frameGeometry,
       frameMetadataRef,

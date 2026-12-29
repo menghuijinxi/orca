@@ -136,6 +136,10 @@ export class AgentBrowserBridge {
     return this.parts.groups.elements.find(...args)
   }
 
+  touch(...args: Parameters<Groups['mouseClicks']['touch']>) {
+    return this.parts.groups.mouseClicks.touch(...args)
+  }
+
   mouseMove(...args: Parameters<Groups['pointer']['mouseMove']>) {
     return this.parts.groups.pointer.mouseMove(...args)
   }

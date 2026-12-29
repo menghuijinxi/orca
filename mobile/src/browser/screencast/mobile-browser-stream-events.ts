@@ -28,6 +28,25 @@ export type ScreencastEvent = {
   tab?: { url?: string; title?: string; canGoBack?: boolean; canGoForward?: boolean }
 }
 
+export function browserStreamUnavailableReason(
+  binaryGranted: boolean,
+  supported: boolean | null,
+  pageId: string | null
+): string | null {
+  if (!binaryGranted) {
+    return translate('browser.stream.updateApp', 'Update the Orca app to stream browser tabs here.')
+  }
+  if (supported === false) {
+    return translate('browser.stream.hostCannotStream', "This host can't stream browser tabs here.")
+  }
+  if (supported === null) {
+    return translate('browser.stream.checking', 'Checking desktop browser streaming support.')
+  }
+  return pageId
+    ? null
+    : translate('browser.stream.pageUnavailable', 'Browser page is not available yet.')
+}
+
 type HandleScreencastEventArgs = {
   addressFocusedRef: { current: boolean }
   busyRef: { current: boolean }
@@ -118,7 +137,7 @@ export function handleBrowserScreencastEvent(args: HandleScreencastEventArgs): v
 
 export function readScreencastReady(
   payload: unknown
-): { subscriptionId: string; frameAck: unknown } | null {
+): { subscriptionId: string; frameAck: unknown; touchInputId?: string } | null {
   if (
     typeof payload !== 'object' ||
     payload === null ||
@@ -131,6 +150,9 @@ export function readScreencastReady(
   }
   return {
     subscriptionId: payload.subscriptionId,
+    ...('touchInputId' in payload && typeof payload.touchInputId === 'string'
+      ? { touchInputId: payload.touchInputId }
+      : {}),
     frameAck: 'frameAck' in payload ? payload.frameAck : undefined
   }
 }

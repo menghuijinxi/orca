@@ -346,7 +346,7 @@ import {
   SiteFitWidth
 } from './browser/browser-core-params'
 import { ExtensionList, ExtensionReload } from './browser/browser-extension-params'
-import { DropFiles, MouseClick } from './browser/browser-extras-params'
+import { BrowserTouch, DropFiles, MouseClick } from './browser/browser-extras-params'
 import {
   GrabAwait,
   GrabCancel,
@@ -1848,6 +1848,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'browser.tabSetProfile': TabSetProfile,
   'browser.tabShow': TabShow,
   'browser.tabSwitch': TabSwitch,
+  'browser.touch': BrowserTouch,
   'browser.type': Type,
   'browser.upload': Upload,
   'browser.viewport': Viewport,

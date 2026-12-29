@@ -21,6 +21,8 @@ export const Screencast = lazyZodSchema(() =>
     minFrameIntervalMs: OptionalFiniteNumber,
     // Ask for frame credit; the host echoes `frameAck: true` in `ready`. Old hosts strip it.
     frameAck: z.literal(1).optional(),
+    // Only send touch events after the host grants a stream-scoped touchInputId.
+    touchInput: z.literal(1).optional(),
     // Opt into binary control frames (Ack, UpdateViewport) on dedicated screencast sockets; host echoes `binaryControl: true`.
     binaryControl: z.literal(1).optional(),
     // Ask for the page's cursor and hovered link: `ready.pointer`, then `pointer` events. Old hosts strip it.
