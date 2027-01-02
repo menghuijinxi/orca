@@ -1,6 +1,6 @@
 import { Directory, File as FsFile, Paths } from 'expo-file-system'
-import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
+import { createDownloadHash, downloadSha256 } from '../../files/media/download-sha256'
 import {
   MOBILE_MEDIA_CHUNK_BYTES,
   type MobileMediaSink,
@@ -27,7 +27,7 @@ export function resumableFileSink(
     stat.mtime,
     stat.ctime
   ])
-  const id = bytesToHex(sha256(utf8ToBytes(fingerprint)))
+  const id = downloadSha256(utf8ToBytes(fingerprint))
   const folder = new Directory(Paths.cache, 'orca-partial-downloads')
   folder.create({ intermediates: true, idempotent: true })
   const partial = new FsFile(folder, `${id}.part`)
@@ -55,7 +55,7 @@ export function resumableFileSink(
     checkpoint.create({ overwrite: true })
   }
   const handle = partial.open()
-  let hash = sha256.create()
+  let hash = createDownloadHash()
   let closed = false
   activeTransfers.add(id)
   const close = (): void => {
@@ -86,13 +86,10 @@ export function resumableFileSink(
       if (signal.aborted || closed) {
         throw new Error('已取消下载')
       }
-      if (
-        size &&
-        (offset !== size || checkpoint.textSync() !== bytesToHex(hash.clone().digest()))
-      ) {
+      if (size && (offset !== size || checkpoint.textSync() !== bytesToHex(hash.snapshot()))) {
         handle.offset = 0
         offset = 0
-        hash = sha256.create()
+        hash = createDownloadHash()
       }
       if (Paths.availableDiskSpace < stat.size - offset + 16 * 1024 * 1024) {
         throw new Error('手机剩余存储空间不足')
@@ -102,12 +99,12 @@ export function resumableFileSink(
     append(bytes) {
       handle.writeBytesSync(bytes)
       hash.update(bytes)
-      checkpoint.writeSync(bytesToHex(hash.clone().digest()))
+      checkpoint.writeSync(bytesToHex(hash.snapshot()))
     },
     async verify() {
       if (
         partial.size !== stat.size ||
-        (await partial.digest('SHA-256')).toLowerCase() !== bytesToHex(hash.digest())
+        (await partial.digest('SHA-256')).toLowerCase() !== bytesToHex(hash.snapshot())
       ) {
         throw new Error('本地文件校验失败，请重试')
       }

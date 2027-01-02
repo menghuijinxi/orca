@@ -1,4 +1,4 @@
-import { frameDirectChannel } from './framed-data-channel'
+import { DIRECT_LARGE_RECEIVE_PROTOCOL, frameDirectChannel } from './framed-data-channel'
 
 export const SELF_HOSTED_DIRECT_DATA_CHANNEL_LABEL = 'orca-remote-v2'
 export const SELF_HOSTED_DESKTOP_STUN_URL = 'stun:stun.cloudflare.com:3478'
@@ -24,7 +24,10 @@ export type SelfHostedPeerConnection = {
   onconnectionstatechange: (() => void) | null
   readonly connectionState: string
   readonly localDescription: { type: string; sdp: string } | null
-  createDataChannel: (label: string, options?: { ordered?: boolean }) => SelfHostedDataChannel
+  createDataChannel: (
+    label: string,
+    options?: { ordered?: boolean; protocol?: string }
+  ) => SelfHostedDataChannel
   createOffer: () => Promise<{ type: string; sdp: string }>
   createAnswer: () => Promise<{ type: string; sdp: string }>
   setLocalDescription: (description: { type: string; sdp: string }) => Promise<void>
@@ -35,8 +38,11 @@ export type SelfHostedPeerConnection = {
 
 export type SelfHostedDataChannel = {
   readonly label: string
+  readonly protocol?: string
   readonly readyState: string
   readonly bufferedAmount: number
+  bufferedAmountLowThreshold?: number
+  onbufferedamountlow?: (() => void) | null
   onopen: (() => void) | null
   onmessage: ((event: { data: unknown }) => void) | null
   onclose: (() => void) | null
@@ -105,7 +111,8 @@ export class SelfHostedDirectPeerSession {
     try {
       this.acceptChannel(
         this.options.peer.createDataChannel(SELF_HOSTED_DIRECT_DATA_CHANNEL_LABEL, {
-          ordered: true
+          ordered: true,
+          protocol: DIRECT_LARGE_RECEIVE_PROTOCOL
         })
       )
       const offer = await this.options.peer.createOffer()

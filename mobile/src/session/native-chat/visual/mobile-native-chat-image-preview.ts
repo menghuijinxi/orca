@@ -148,7 +148,7 @@ export async function readHostChatImage(
     const promise = (async (): Promise<string | null> => {
       const { client, worktreeId } = source
       try {
-        const options = { timeoutMs: 15_000, budgetSpansConnect: true }
+        const options = { timeoutMs: 15_000, budgetSpansConnect: true, signal: sharedSignal }
         const image = await withImageReadSlot(sharedSignal, async () => {
           if (!immutable) {
             return hostImageRead.interpret(
@@ -220,7 +220,8 @@ async function readStoredImageInRanges(
   const content = await readAttachmentBase64InRanges(
     (request) => withImageReadSlot(signal, () => read(request, signal)),
     path,
-    PAGED_STORED_IMAGE_MAX_BYTES
+    PAGED_STORED_IMAGE_MAX_BYTES,
+    { concurrency: 2, slowRangeMs: 4_000 }
   )
   return content === null ? null : buildImageDataUri(mimeType, content)
 }

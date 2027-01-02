@@ -1,6 +1,7 @@
 // Stats a workspace/terminal-artifact file and exposes a range reader for progressive playback.
 
 import { MAX_FILE_RANGE_READ_BYTES } from '../../../../src/shared/file-content/file-range-read'
+import { readDownloadWindow } from './mobile-file-download-window'
 import { translate } from '../../i18n/mobile-i18n'
 import { isMobileMethodUnavailableError } from '../../transport/rpc/mobile-method-unavailable'
 import type { RpcResponse } from '../../transport/rpc/rpc-wire-types'
@@ -9,7 +10,6 @@ import {
   artifactParams,
   chunkRead,
   decodeChunkBase64,
-  MOBILE_MEDIA_CHUNK_BYTES,
   MOBILE_MEDIA_MAX_BYTES,
   MobileMediaHostOutdatedError,
   MobileMediaTooLargeError,
@@ -177,10 +177,14 @@ export async function openMobileFileMediaRangeSource(
         offset = cachedChunk0.byteLength
         onProgress(offset, stat.size)
       }
-      while (offset < stat.size) {
+      for await (const bytes of readDownloadWindow(
+        client,
+        offset,
+        stat.size,
+        downloadSignal,
+        readChunk
+      )) {
         checkActive(downloadSignal)
-        const chunkLen = Math.min(MOBILE_MEDIA_CHUNK_BYTES, stat.size - offset)
-        const bytes = await readChunk(offset, chunkLen, downloadSignal)
         sink.append(bytes)
         offset += bytes.byteLength
         onProgress(offset, stat.size)

@@ -1,5 +1,4 @@
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex } from '@noble/hashes/utils'
+import { downloadSha256 } from './download-sha256'
 import { decodeCanonicalBase64Bytes } from '../../transport/encryption/base64-byte-codec'
 import { pairedE2EENativeCodec } from '../../transport/encryption/paired-e2ee-native-codec'
 import type { MobileMediaStat } from './mobile-file-media-download'
@@ -25,7 +24,7 @@ export function verifyFileChunk(
   length: number
 ): Uint8Array {
   const bytes = decodeChunkBase64(chunk.contentBase64)
-  if (chunk.sha256 !== undefined && bytesToHex(sha256(bytes)) !== chunk.sha256) {
+  if (chunk.sha256 !== undefined && downloadSha256(bytes) !== chunk.sha256) {
     throw new Error('文件分块校验失败，请重试')
   }
   if (

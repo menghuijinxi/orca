@@ -58,6 +58,17 @@ const lucideIconsDir = fs.realpathSync(
 )
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // Only the WebRTC bridge exchanges canonical, padded base64; keep other consumers unchanged.
+  if (
+    moduleName === 'base64-js' &&
+    context.originModulePath.includes(`${path.sep}react-native-webrtc${path.sep}`) &&
+    path.parse(context.originModulePath).name === 'RTCDataChannel'
+  ) {
+    return {
+      type: 'sourceFile',
+      filePath: path.join(projectRoot, 'src/transport/p2p/data-channel-base64.ts')
+    }
+  }
   if (moduleName === 'expo-router/_ctx' && (platform === 'android' || platform === 'ios')) {
     return {
       type: 'sourceFile',

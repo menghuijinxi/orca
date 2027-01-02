@@ -9,8 +9,8 @@ import {
   createMobileChatAttachmentReader,
   TEXT_ATTACHMENT_HOST_UPDATE_ERROR
 } from '../../files/attachments/mobile-chat-attachment-read'
-import { decodeCanonicalBase64Bytes } from '../../transport/encryption/base64-byte-codec'
 import {
+  decodeChunkBase64,
   downloadMobileFileMedia,
   MOBILE_MEDIA_MAX_BYTES,
   MobileMediaHostOutdatedError,
@@ -54,13 +54,10 @@ async function downloadChatAttachment(
   for await (const range of attachmentBase64Ranges(
     (request) => read(request, signal),
     path,
-    MOBILE_MEDIA_MAX_BYTES
+    MOBILE_MEDIA_MAX_BYTES,
+    { concurrency: 2, slowRangeMs: 4_000 }
   )) {
-    const bytes = decodeCanonicalBase64Bytes(range.base64)
-    if (!bytes) {
-      throw new Error('the attachment reply was not base64')
-    }
-    await sink.append(bytes)
+    await sink.append(decodeChunkBase64(range.base64))
   }
   return sink.finish()
 }

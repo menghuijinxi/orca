@@ -1,5 +1,6 @@
 import * as z from 'zod'
 import { verifyFileChunk } from './mobile-file-chunk'
+import { MOBILE_MEDIA_CHUNK_BYTES, readDownloadWindow } from './mobile-file-download-window'
 import { salvagedOptional } from '../../../../src/shared/validation/zod-salvage'
 import { translate } from '../../i18n/mobile-i18n'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
@@ -12,7 +13,7 @@ import type { SendRequestOptions } from '../../transport/rpc/unvalidated-rpc-req
 import { isMobileMethodUnavailableError } from '../../transport/rpc/mobile-method-unavailable'
 export { decodeChunkBase64 } from './mobile-file-chunk'
 
-export const MOBILE_MEDIA_CHUNK_BYTES = 384 * 1024
+export { MOBILE_MEDIA_CHUNK_BYTES }
 export const MOBILE_MEDIA_MAX_BYTES = 256 * 1024 * 1024
 
 const mediaStatSchema = z.looseObject({
@@ -191,14 +192,18 @@ export async function downloadMobileFileMedia(
     activeArtifact === null && 'relativePath' in media
       ? { worktree: `id:${media.worktreeId}`, relativePath: media.relativePath }
       : null
-  const requestChunk = (offset: number, length: number) =>
+  const requestChunk = (offset: number, length: number, chunkSignal: AbortSignal) =>
     activeArtifact
       ? terminalArtifactChunkRead.request(
           client,
           { ...artifactParams(activeArtifact), offset, length },
-          options
+          { ...options, signal: chunkSignal }
         )
-      : chunkRead.request(client, { ...worktreeParams!, offset, length }, options)
+      : chunkRead.request(
+          client,
+          { ...worktreeParams!, offset, length },
+          { ...options, signal: chunkSignal }
+        )
   const interpretChunk = (reply: Awaited<ReturnType<typeof requestChunk>>) =>
     activeArtifact ? terminalArtifactChunkRead.interpret(reply) : chunkRead.interpret(reply)
 
@@ -265,24 +270,26 @@ export async function downloadMobileFileMedia(
     if (offset > 0) {
       onProgress(offset, stat.size)
     }
-    while (offset < stat.size) {
-      checkDownloadActive(signal)
-      const length = Math.min(MOBILE_MEDIA_CHUNK_BYTES, stat.size - offset)
-      const chunkReply = await requestChunk(offset, length)
+    const read = async (position: number, length: number, chunkSignal: AbortSignal) => {
+      const chunkReply = await requestChunk(position, length, chunkSignal)
+      checkDownloadActive(chunkSignal)
       if (
         !chunkReply.ok &&
         isMobileMethodUnavailableError(chunkReply.error.code, chunkReply.error.message)
       ) {
         throw new MobileMediaHostOutdatedError()
       }
-      const chunk = interpretChunk(chunkReply)
+      return verifyFileChunk(interpretChunk(chunkReply), stat, position, length)
+    }
+    for await (const bytes of readDownloadWindow(client, offset, stat.size, signal, read)) {
       checkDownloadActive(signal)
-      const bytes = verifyFileChunk(chunk, stat, offset, length)
       download.onChunk?.(bytes)
       await activeSink.append(bytes)
-      offset += chunk.bytesRead
+      checkDownloadActive(signal)
+      offset += bytes.length
       onProgress(offset, stat.size)
     }
+    checkDownloadActive(signal)
     await activeSink.verify?.()
     checkDownloadActive(signal)
     const { stat: latest } = await statMobileMediaTarget(client, opened.target, options)

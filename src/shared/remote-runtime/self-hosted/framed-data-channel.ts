@@ -2,6 +2,8 @@ import type { SelfHostedDataChannel } from './direct-peer-session'
 
 const HEADER = 5
 const CHUNK = 16 * 1024 - HEADER
+const LARGE_CHUNK = 64 * 1024 - HEADER
+export const DIRECT_LARGE_RECEIVE_PROTOCOL = 'orca-remote-v2.rx64'
 const HIGH_WATER = 512 * 1024
 const MAX_FRAME = 8 * 1024 * 1024 + 64
 const MAX_QUEUE = 2 * MAX_FRAME
@@ -24,11 +26,17 @@ export function frameDirectChannel(
   host: boolean,
   onTraffic?: (sent: number, received: number) => void
 ): SelfHostedDataChannel {
+  // The opener advertises its receive capability. Legacy hosts ignore the protocol and send 16 KiB.
+  const largeReceive = raw.protocol === DIRECT_LARGE_RECEIVE_PROTOCOL
+  const sendChunk = host && largeReceive ? LARGE_CHUNK : CHUNK
+  const maxReceiveChunk = !host && largeReceive ? LARGE_CHUNK : CHUNK
+  const canResumeOnLow = host && 'onbufferedamountlow' in raw
   const queue: { type: number; bytes: Uint8Array; offset: number }[] = []
   let queued = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let incoming: Uint8Array<ArrayBuffer> | null = null
   let incomingType = 0
+  let incomingChunk = CHUNK
   let received = 0
   let closed = false
 
@@ -41,6 +49,9 @@ export function frameDirectChannel(
     queue.length = 0
     queued = 0
     incoming = null
+    if (canResumeOnLow) {
+      raw.onbufferedamountlow = null
+    }
     raw.onmessage = raw.onclose = raw.onerror = null
     if (raw.readyState !== 'closed') {
       raw.close()
@@ -57,7 +68,7 @@ export function frameDirectChannel(
           return
         }
         const item = queue[0]
-        const length = Math.min(item.bytes.length - item.offset, CHUNK)
+        const length = Math.min(item.bytes.length - item.offset, sendChunk)
         const packet = new Uint8Array(HEADER + length)
         packet[0] = item.type
         new DataView(packet.buffer).setUint32(1, item.bytes.length)
@@ -72,6 +83,16 @@ export function frameDirectChannel(
       }
     } catch {
       close()
+    }
+  }
+
+  if (canResumeOnLow) {
+    raw.bufferedAmountLowThreshold = HIGH_WATER / 2
+    raw.onbufferedamountlow = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        drain()
+      }
     }
   }
 
@@ -114,7 +135,7 @@ export function frameDirectChannel(
       return
     }
     const packet = bytesOf(data)
-    if (packet.length < HEADER || packet.length > HEADER + CHUNK) {
+    if (packet.length < HEADER || packet.length > HEADER + maxReceiveChunk) {
       close()
       return
     }
@@ -129,11 +150,14 @@ export function frameDirectChannel(
       }
       return
     }
+    if (!incoming) {
+      incomingChunk = packet.length > HEADER + CHUNK ? LARGE_CHUNK : CHUNK
+    }
     if (
       (type !== TEXT && type !== BINARY) ||
       size > (host ? 1024 * 1024 : MAX_FRAME) ||
       (incoming && (incoming.length !== size || type !== incomingType)) ||
-      packet.length !== HEADER + Math.min(CHUNK, size - received)
+      packet.length !== HEADER + Math.min(incomingChunk, size - received)
     ) {
       close()
       return
