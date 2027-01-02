@@ -1,4 +1,6 @@
 import { ORCA_BROWSER_BLANK_URL } from '../../../../src/shared/browser/browser-blank-page'
+import { browserPreviewFilePath } from '../../../../src/shared/file-links/html-file-url'
+import { canPreviewMobileFileLocally } from '../../files/media/mobile-file-media'
 import {
   DEFAULT_SEARCH_ENGINE,
   normalizeBrowserNavigationUrl
@@ -14,6 +16,11 @@ export function normalizeBrowserUrl(value: string): string | null {
 export function displayBrowserUrl(value: string | null | undefined): string {
   const trimmed = value?.trim() ?? ''
   return isBlankBrowserUrl(trimmed) ? 'about:blank' : trimmed
+}
+
+export function mobileBrowserFilePath(url: string): string | null {
+  const path = browserPreviewFilePath(url)
+  return path && canPreviewMobileFileLocally(path) ? path : null
 }
 
 export function compactMobileBrowserFileAddress(value: string): string | null {

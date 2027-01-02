@@ -30,6 +30,16 @@ export const filePreviewImageRead = bindDeferredRpcOperation(
   })
 )
 
+export const documentImageRead = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'files.document-image-or-skip',
+    method: 'files.readDocPreview',
+    acceptance: 'success-result-or-skip',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('file-preview-image', filePreviewImageSchema)
+  })
+)
+
 export const terminalArtifactTextRead = bindDeferredRpcOperation(
   defineRpcOperation({
     name: 'files.terminal-artifact-text-or-skip',

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAppStore } from '@/store/index'
 import { setBrowserPageAgentViewport } from '@/lib/browser/guest/browser-page-agent-viewport'
-import { RefreshCw } from 'lucide-react'
+import { ExternalLink, Monitor, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
@@ -125,7 +125,7 @@ export function RemoteBrowserPageToolbar({
   }
   // The host's loopback opens through a forward of its port, never this machine's own.
   const onOpenExternal = useServerPageOpenExternal(pageUrl, runtimeEnvironmentId, worktreeId)
-  return (
+  const toolbar = (
     <BrowserChromeToolbar
       controls={{
         canGoBack: history.canGoBack,
@@ -238,5 +238,28 @@ export function RemoteBrowserPageToolbar({
         />
       )}
     />
+  )
+  return (
+    <>
+      {toolbar}
+      <div
+        role="status"
+        className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-status-warning-border bg-status-warning-background px-3 py-1 text-xs text-status-warning-text"
+      >
+        <Monitor className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          {t(
+            'browser.remoteEgress.streamNotice',
+            'Remote view: your input controls the host browser'
+          )}
+        </span>
+        {onOpenExternal ? (
+          <Button size="xs" variant="ghost" onClick={onOpenExternal}>
+            <ExternalLink />
+            {t('browser.remoteEgress.openLocal', 'Open locally')}
+          </Button>
+        ) : null}
+      </div>
+    </>
   )
 }

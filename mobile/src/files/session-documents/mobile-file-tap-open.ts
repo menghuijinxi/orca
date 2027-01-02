@@ -2,7 +2,11 @@ import type { ParsedFileLinkLocation } from '../../../../src/shared/file-links/f
 import type { RuntimeNativeChatFileContext } from '../../../../src/shared/native-chat/file-access/native-chat-file-context'
 import type { RuntimeTerminalPathResolution } from '../../../../src/shared/terminal/runtime-terminal-file-path'
 import { translate as t } from '../../i18n/mobile-i18n'
-import { createMobileFilePreviewHref } from '../preview/mobile-file-preview-route'
+import { canPreviewMobileFileLocally } from '../media/mobile-file-media'
+import {
+  createMobileFilePreviewHref,
+  displayNameFromPreviewPath
+} from '../preview/mobile-file-preview-route'
 import { fileTapOpenRun } from './mobile-file-tap-operations'
 import { terminalArtifactPathResolve as fileTapPathResolve } from '../preview/mobile-file-preview-operations'
 import { mapWithConcurrency } from '../../../../src/shared/concurrency/map-with-concurrency'
@@ -253,7 +257,7 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
       terminalArtifactFilePreviewHref({
         ...artifact,
         hostId: options.hostId,
-        name: displayNameFromPath(artifact.absolutePath),
+        name: displayNameFromPreviewPath(artifact.absolutePath),
         line: target.line,
         column: target.column,
         worktreeName: resolvedWorktreeName
@@ -281,13 +285,18 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
         worktreeId: resolvedWorktreeId,
         source: 'worktree',
         relativePath: openedPath,
-        name: displayNameFromPath(openedPath),
+        name: displayNameFromPreviewPath(openedPath),
         ...(target.line !== null ? { line: String(target.line) } : {}),
         ...(target.column !== null ? { column: String(target.column) } : {}),
         ...(resolvedWorktreeName ? { worktreeName: resolvedWorktreeName } : {})
       })
     )
-  if (resolvedWorktreeId !== options.worktreeId || target.line !== null || target.column !== null) {
+  if (
+    canPreviewMobileFileLocally(openedPath) ||
+    resolvedWorktreeId !== options.worktreeId ||
+    target.line !== null ||
+    target.column !== null
+  ) {
     pushWorktreePreview()
     return
   }
@@ -306,7 +315,7 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
     return
   }
   const opened = fileTapOpenRun.interpret(openResponse)
-  if (!opened.accepted) {
+  if (!opened.accepted || !opened.value.opened) {
     reportOpenFailure(options, {
       kind: 'failed',
       pathText: target.pathText,
@@ -315,13 +324,5 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
     })
     return
   }
-  if (!opened.value.opened) {
-    reportOpenFailure(options, { kind: 'failed', pathText: target.pathText, resolved: true })
-    return
-  }
   scheduleOpenedWorktreeTabActivation(options, openedPath)
-}
-
-function displayNameFromPath(path: string): string | undefined {
-  return path.split(/[\\/]/).findLast(Boolean)
 }

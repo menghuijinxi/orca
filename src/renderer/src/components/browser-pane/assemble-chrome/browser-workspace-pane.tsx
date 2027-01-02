@@ -20,6 +20,7 @@ import { useContextualTour } from '@/components/contextual-tours/use-contextual-
 import { getBrowserPageRuntimeEnvironmentId } from '../../../../../shared/browser/browser-page-runtime-owner'
 import type { BrowserChromeShortcutScope } from '../describe-page/browser-page-types'
 import { RemoteBrowserPagePane } from '../stream-remote/remote-browser-page-pane'
+import { RemoteBrowserPageChoice } from '../stream-remote/RemoteBrowserPageChoice'
 import { ClientHostedBrowserPagePane } from './client-hosted/ClientHostedBrowserPagePane'
 import { BrowserPagePane } from './browser-page-pane'
 import { WorkspaceDocPagePane } from '../workspace-doc/workspace-doc-page-pane'
@@ -159,17 +160,25 @@ export default function BrowserPane({
           onSetUrl={setBrowserPageUrl}
         />
       ) : (
-        <RemoteBrowserPagePane
-          key={`${activeBrowserRuntimeEnvironmentId}:${activeBrowserPage.id}`}
-          browserTab={activeBrowserPage}
-          workspaceId={browserTab.id}
-          runtimeEnvironmentId={activeBrowserRuntimeEnvironmentId}
+        <RemoteBrowserPageChoice
+          key={`${activeBrowserRuntimeEnvironmentId}:${browserTab.worktreeId}:${activeBrowserPage.id}`}
+          handle={environmentHandle}
+          environmentId={activeBrowserRuntimeEnvironmentId}
           worktreeId={browserTab.worktreeId}
-          isActive={isActive}
-          chromeShortcutScope={resolvedChromeShortcutScope}
-          onUpdatePageState={updateBrowserPageState}
-          onSetUrl={setBrowserPageUrl}
-        />
+          url={activeBrowserPage.url}
+          title={activeBrowserPage.title}
+        >
+          <RemoteBrowserPagePane
+            browserTab={activeBrowserPage}
+            workspaceId={browserTab.id}
+            runtimeEnvironmentId={activeBrowserRuntimeEnvironmentId}
+            worktreeId={browserTab.worktreeId}
+            isActive={isActive}
+            chromeShortcutScope={resolvedChromeShortcutScope}
+            onUpdatePageState={updateBrowserPageState}
+            onSetUrl={setBrowserPageUrl}
+          />
+        </RemoteBrowserPageChoice>
       )
     ) : (
       <div className="flex h-full min-h-0 flex-1 bg-background" />

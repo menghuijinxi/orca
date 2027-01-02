@@ -1,4 +1,5 @@
 // Local images a visual names by path: where the page names them, and the page with them filled in.
+import { htmlSourceTags } from '../../file-preview/html-source-tags'
 
 /** Apart from the 512 KiB page: per image, per page, and distinct images per page. */
 export const NATIVE_CHAT_VISUAL_IMAGE_MAX_BYTES = 8 * 1024 * 1024
@@ -22,8 +23,6 @@ const SCRIPT_TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(["'`])((?:\\[\s\S]|(?!\
 // Quoted values inside a string that holds markup, such as a template building `<img src="…">`.
 const INNER_QUOTED = /(["'])([^"'\\\r\n<>]*)\1/g
 const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g
-// Elements whose content is text, so markup inside them never draws.
-const TEXT_ELEMENTS = /^<(script|style|textarea|title|xmp|noembed|noframes)[\s/>]/i
 
 /** CSS with comments blanked in place, so offsets still match the page. */
 function withoutCssComments(css: string): string {
@@ -71,19 +70,22 @@ export function isNativeChatVisualImageSrc(src: string): boolean {
 /** `start`/`end` bound the path itself, inside any quotes or `url()`. */
 export type NativeChatVisualImageRef = { start: number; end: number; src: string }
 
+type ImageSourceCheck = (src: string) => boolean
+
 function collect(
   refs: NativeChatVisualImageRef[],
   text: string,
   offset: number,
   pattern: RegExp,
-  accept: (match: RegExpMatchArray) => string | undefined
+  accept: (match: RegExpMatchArray) => string | undefined,
+  isImageSrc: ImageSourceCheck
 ): void {
   for (const match of text.matchAll(pattern)) {
     if (refs.length >= MAX_REFS) {
       return
     }
     const src = accept(match)
-    if (src !== undefined && isNativeChatVisualImageSrc(src)) {
+    if (src !== undefined && isImageSrc(src)) {
       const start = offset + match.index + match[0].lastIndexOf(src)
       refs.push({ start, end: start + src.length, src })
     }
@@ -93,12 +95,17 @@ function collect(
 const cssUrl = (match: RegExpMatchArray): string | undefined => match[1] ?? match[2] ?? match[3]
 
 /** Collect local image URLs from an HTML `srcset` attribute, preserving each candidate's exact span. */
-function collectSrcset(refs: NativeChatVisualImageRef[], value: string, offset: number): void {
+function collectSrcset(
+  refs: NativeChatVisualImageRef[],
+  value: string,
+  offset: number,
+  isImageSrc: ImageSourceCheck
+): void {
   const token = /[^\s,]\S*/g
   for (let match = token.exec(value); match && refs.length < MAX_REFS; match = token.exec(value)) {
     const raw = match[0]
     const candidate = raw.replace(/,+$/, '')
-    if (isNativeChatVisualImageSrc(candidate)) {
+    if (isImageSrc(candidate)) {
       const start = offset + match.index
       refs.push({ start, end: start + candidate.length, src: candidate })
     }
@@ -109,7 +116,12 @@ function collectSrcset(refs: NativeChatVisualImageRef[], value: string, offset: 
   }
 }
 
-function collectAttributes(refs: NativeChatVisualImageRef[], tag: string, offset: number): void {
+function collectAttributes(
+  refs: NativeChatVisualImageRef[],
+  tag: string,
+  offset: number,
+  isImageSrc: ImageSourceCheck
+): void {
   const tagName = TAG_NAME.exec(tag)?.[1].toLowerCase()
   for (const match of tag.matchAll(ATTRIBUTE)) {
     if (refs.length >= MAX_REFS) {
@@ -119,15 +131,15 @@ function collectAttributes(refs: NativeChatVisualImageRef[], tag: string, offset
     const value = match[2] ?? match[3] ?? match[4]
     const valueStart = offset + match.index + match[0].lastIndexOf(value)
     if (name === 'style') {
-      collect(refs, withoutCssComments(value), valueStart, CSS_URL, cssUrl)
+      collect(refs, withoutCssComments(value), valueStart, CSS_URL, cssUrl, isImageSrc)
     } else if (name === 'srcset') {
-      collectSrcset(refs, value, valueStart)
+      collectSrcset(refs, value, valueStart, isImageSrc)
     } else if (
       IMAGE_ATTRIBUTES.has(name) &&
       !((name === 'href' || name === 'xlink:href') && tagName && NON_IMAGE_HREF_TAGS.has(tagName))
     ) {
       const trimmed = value.trim()
-      if (isNativeChatVisualImageSrc(trimmed)) {
+      if (isImageSrc(trimmed)) {
         const leading = value.length - value.trimStart().length
         const start = valueStart + leading
         refs.push({ start, end: start + trimmed.length, src: trimmed })
@@ -136,22 +148,32 @@ function collectAttributes(refs: NativeChatVisualImageRef[], tag: string, offset
   }
 }
 
-// A script's paths are as likely captions or URL parts as sources; only file: URLs count there.
-const isFileUrl = (value: string): boolean => /^file:\/\//i.test(value)
+// Chat visuals allow only file: URLs in scripts; other strings may be captions or URL parts.
+const isChatScriptImage = (src: string): boolean =>
+  /^file:\/\//i.test(src) && isNativeChatVisualImageSrc(src)
 
-function collectScript(refs: NativeChatVisualImageRef[], script: string, offset: number): void {
+function collectScript(
+  refs: NativeChatVisualImageRef[],
+  script: string,
+  offset: number,
+  documentImageSrc?: ImageSourceCheck
+): void {
+  const isImageSrc = documentImageSrc ?? isChatScriptImage
   for (const match of script.matchAll(SCRIPT_TOKEN)) {
+    if (refs.length >= MAX_REFS) {
+      return
+    }
     const value = match[2]
     if (value === undefined) {
       continue
     }
     const valueStart = offset + match.index + 1
-    if (isFileUrl(value) && isNativeChatVisualImageSrc(value)) {
+    if (documentImageSrc && /^url\(/i.test(value)) {
+      collect(refs, value, valueStart, CSS_URL, cssUrl, isImageSrc)
+    } else if (isImageSrc(value)) {
       refs.push({ start: valueStart, end: valueStart + value.length, src: value })
     } else {
-      collect(refs, value, valueStart, INNER_QUOTED, (inner) =>
-        isFileUrl(inner[2]) ? inner[2] : undefined
-      )
+      collect(refs, value, valueStart, INNER_QUOTED, (inner) => inner[2], isImageSrc)
     }
   }
 }
@@ -162,60 +184,40 @@ function isJavaScript(tag: string): boolean {
   return !type || type === 'module' || /^(?:text|application)\/(?:java|ecma)script$/.test(type)
 }
 
-/** The index of the `>` that ends the tag opened at `start`, past quoted values; -1 when it never ends. */
-function tagEnd(html: string, start: number): number {
-  for (let at = start + 1; at < html.length; at += 1) {
-    const char = html[at]
-    if (char === '>') {
-      return at
-    }
-    if (char === '"' || char === "'") {
-      at = html.indexOf(char, at + 1)
-      if (at === -1) {
-        return -1
-      }
-    }
-  }
-  return -1
-}
-
 /**
  * Image paths in image attributes and CSS `url()`, and absolute ones in script strings, in document
  * order. One pass: comments and text between tags are skipped, never scanned.
  */
 export function findNativeChatVisualImageRefs(html: string): NativeChatVisualImageRef[] {
+  return findHtmlImageRefs(html)
+}
+
+/** A document reader supplies its own path rules; chat visuals keep their stricter script policy. */
+export function findHtmlImageRefs(
+  html: string,
+  documentImages?: { isImageSrc: ImageSourceCheck; isScriptImageSrc: ImageSourceCheck }
+): NativeChatVisualImageRef[] {
+  const isImageSrc = documentImages?.isImageSrc ?? isNativeChatVisualImageSrc
   const refs: NativeChatVisualImageRef[] = []
-  let at = html.indexOf('<')
-  while (at !== -1) {
-    if (html.startsWith('<!--', at)) {
-      const close = html.indexOf('-->', at + 4)
-      at = close === -1 ? -1 : html.indexOf('<', close + 3)
-      continue
+  for (const { tag, at, element, bodyStart, bodyEnd } of htmlSourceTags(html)) {
+    collectAttributes(refs, tag, at, isImageSrc)
+    if (element === 'style') {
+      const css = withoutCssComments(html.slice(bodyStart, bodyEnd))
+      collect(refs, css, bodyStart, CSS_URL, cssUrl, isImageSrc)
+    } else if (
+      element === 'script' &&
+      (isJavaScript(tag) || (documentImages && /\stype\s*=\s*["']?application\/json\b/i.test(tag)))
+    ) {
+      collectScript(
+        refs,
+        html.slice(bodyStart, bodyEnd),
+        bodyStart,
+        documentImages?.isScriptImageSrc
+      )
     }
-    if (!/[A-Za-z]/.test(html.charAt(at + 1))) {
-      at = html.indexOf('<', at + 1)
-      continue
-    }
-    const end = tagEnd(html, at)
-    if (end === -1) {
+    if (refs.length >= MAX_REFS) {
       break
     }
-    collectAttributes(refs, html.slice(at, end + 1), at)
-    const element = TEXT_ELEMENTS.exec(html.slice(at, at + 10))?.[1].toLowerCase()
-    let next = end + 1
-    if (element) {
-      const closing = new RegExp(`</${element}\\s*>`, 'gi')
-      closing.lastIndex = next
-      const close = closing.exec(html)
-      const body = html.slice(next, close ? close.index : html.length)
-      if (element === 'style') {
-        collect(refs, withoutCssComments(body), next, CSS_URL, cssUrl)
-      } else if (element === 'script' && isJavaScript(html.slice(at, end + 1))) {
-        collectScript(refs, body, next)
-      }
-      next = close ? closing.lastIndex : html.length
-    }
-    at = refs.length < MAX_REFS ? html.indexOf('<', next) : -1
   }
   return refs.slice(0, MAX_REFS)
 }
@@ -306,22 +308,7 @@ function decodeHtmlEntities(value: string): string {
 /** Literal http(s) anchor hrefs in the raw pre-inlining HTML; isolated visuals may open only these. */
 export function extractNativeChatVisualStaticLinks(html: string): ReadonlySet<string> {
   const links = new Set<string>()
-  let at = html.indexOf('<')
-  while (at !== -1) {
-    if (html.startsWith('<!--', at)) {
-      const close = html.indexOf('-->', at + 4)
-      at = close === -1 ? -1 : html.indexOf('<', close + 3)
-      continue
-    }
-    if (!/[A-Za-z]/.test(html.charAt(at + 1))) {
-      at = html.indexOf('<', at + 1)
-      continue
-    }
-    const end = tagEnd(html, at)
-    if (end === -1) {
-      break
-    }
-    const tag = html.slice(at, end + 1)
+  for (const { tag } of htmlSourceTags(html)) {
     const tagName = TAG_NAME.exec(tag)?.[1].toLowerCase()
     if (tagName === 'a') {
       for (const match of tag.matchAll(ATTRIBUTE)) {
@@ -339,15 +326,6 @@ export function extractNativeChatVisualStaticLinks(html: string): ReadonlySet<st
         }
       }
     }
-    let next = end + 1
-    const element = TEXT_ELEMENTS.exec(html.slice(at, at + 10))?.[1].toLowerCase()
-    if (element) {
-      const closing = new RegExp(`</${element}\\s*>`, 'gi')
-      closing.lastIndex = next
-      const close = closing.exec(html)
-      next = close ? closing.lastIndex : html.length
-    }
-    at = html.indexOf('<', next)
   }
   return links
 }

@@ -5,6 +5,10 @@ import { withSharedVisualImages } from '@/components/native-chat/media/visuals/n
 import { getConnectionId } from '@/lib/workspace/ownership/connection-context'
 import { canShowWorkspaceFileBrowserAction } from '@/lib/browser/documents/file-preview'
 import { openEditorHtmlPreview } from './panel/open-editor-html-preview'
+import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
+import { LocalHtmlFrame } from '@/components/browser-pane/workspace-doc/LocalHtmlFrame'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { basename } from '@/lib/path'
 import { useEditorCopyPathToast } from './panel/use-editor-copy-path-toast'
 import { getRuntimeTargetForFileOwner } from '@/lib/files/access/file-owner-runtime-target'
 import { exportActiveMarkdownToPdf } from './markdown/export/export-active-markdown'
@@ -67,6 +71,10 @@ function EditorPanelInner({
   )
   const activeViewStateId = activeViewStateIdProp ?? activeFileId
   const activeFile = openFiles.find((f) => f.id === activeFileId) ?? null
+  const [previewId, setPreviewId] = React.useState<string | null>(null)
+  if (previewId && (!isVisible || previewId !== activeFileId)) {
+    setPreviewId(null)
+  }
   const markdownDocumentStateFileId = activeFile
     ? activeFile.mode === 'markdown-preview'
       ? (activeFile.markdownPreviewSourceFileId ?? activeFile.filePath)
@@ -206,6 +214,14 @@ function EditorPanelInner({
     fileContents[activeFile.id]?.readOnly && !activeFile.readOnly
       ? { ...activeFile, readOnly: true }
       : activeFile
+  // Web clients have no desktop webview. Preview only this editor's already authorized text.
+  const webPreview =
+    isPairedWebClientWindow() &&
+    activeFile.mode === 'edit' &&
+    !fileContents[activeFile.id]?.isBinary &&
+    !fileContents[activeFile.id]?.loadError
+      ? (editorDrafts[activeFile.id] ?? fileContents[activeFile.id]?.content ?? null)
+      : null
   const model = getEditorPanelRenderModel({
     activeFile: viewedFile,
     fileContents,
@@ -217,7 +233,7 @@ function EditorPanelInner({
     markdownRichModeSizeOverridden,
     isChangesMode,
     hasGitBaseline: activeFileHasGitBaseline,
-    canOpenWorkspaceFileBrowser,
+    canOpenWorkspaceFileBrowser: canOpenWorkspaceFileBrowser || webPreview !== null,
     ...customEditors
   })
 
@@ -227,7 +243,9 @@ function EditorPanelInner({
     model
   )
   const handleOpenPreview = (): void => {
-    if (isVisible) {
+    if (isVisible && webPreview !== null) {
+      setPreviewId(activeFile.id)
+    } else if (isVisible) {
       void openEditorHtmlPreview(activeFile.id, activeViewStateId)
     }
   }
@@ -302,6 +320,20 @@ function EditorPanelInner({
       <EditorAutoFocusOwnerContext value={isCmdSaveOwner}>
         {/* Split panes need independent bridges between diff editors and header controls. */}
         <DiffNavigationProvider>
+          {previewId === activeFile.id && webPreview !== null && isVisible ? (
+            <Dialog open onOpenChange={(open) => setPreviewId(open ? activeFile.id : null)}>
+              <DialogContent
+                surface="panel"
+                aria-describedby={undefined}
+                className="flex h-[90dvh] flex-col overflow-hidden sm:max-w-[90vw]"
+              >
+                <DialogTitle size="compact" className="truncate border-b py-3 pr-12 pl-4">
+                  {basename(activeFile.filePath)}
+                </DialogTitle>
+                <LocalHtmlFrame html={webPreview} title={basename(activeFile.filePath)} />
+              </DialogContent>
+            </Dialog>
+          ) : null}
           <EditorPanelShell
             panelRef={setPanelRef}
             activeFile={viewedFile}

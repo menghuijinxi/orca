@@ -179,6 +179,9 @@ export function MobileFilePreviewBody({
     ) : (
       <MobileHtmlPreview
         html={content}
+        client={options.client}
+        worktreeId={linkParams?.confined === '1' ? undefined : linkParams?.worktreeId}
+        documentPath={options.relativePath}
         mode={options.previewMode}
         notice={notice}
         renderSource={renderSource}

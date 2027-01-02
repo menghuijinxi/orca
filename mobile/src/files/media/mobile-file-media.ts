@@ -1,5 +1,5 @@
 import { MEDIA_FILE_MIME_TYPES } from '../../../../src/shared/file-preview/media-mime-types'
-import { mobileImageMimeType } from '../preview/mobile-artifact-kind'
+import { classifyMobileArtifact, mobileImageMimeType } from '../preview/mobile-artifact-kind'
 import type { MobileTerminalArtifactPreviewSource } from '../terminal-artifacts/mobile-terminal-artifact-grant-refresh'
 
 export const PDF_MIME_TYPE = 'application/pdf'
@@ -100,6 +100,10 @@ export function playableMobileFileMediaMime(path: string): string | null {
   const name = path.split(/[/\\]/).pop() ?? ''
   const dot = name.lastIndexOf('.')
   return dot > 0 ? (MEDIA_FILE_MIME_TYPES[name.slice(dot).toLowerCase()] ?? null) : null
+}
+
+export function canPreviewMobileFileLocally(path: string): boolean {
+  return classifyMobileArtifact(path) !== 'other' || playableMobileFileMediaMime(path) !== null
 }
 
 export function mobileFileMediaMime(path: string): string | null {

@@ -17,6 +17,7 @@ import { PullDownMenu } from '../components/nav-bar/PullDownMenu'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileBrowserProfiles } from '../browser/tab-navigation/use-mobile-browser-profiles'
+import { mobileBrowserFilePath } from '../browser/pane-view/browser-url'
 import { browserSessionProfileLabel } from '../../../src/shared/browser/profiles/browser-session-profile-label'
 import { getMobileNativeChatCliForkActions } from './native-chat/history/mobile-native-chat-cli-fork'
 import {
@@ -292,7 +293,8 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
       }
       case 'browser':
         // Back, forward, reload, Copy link and the system browser are on the page's own bar or placeholder.
-        return controller.hostFeatures.browserHostSupport.hardReload
+        return controller.hostFeatures.browserHostSupport.hardReload &&
+          !mobileBrowserFilePath(tab.url)
           ? [
               {
                 id: 'hardReload',

@@ -1727,6 +1727,13 @@
       "serverTooLarge": "{{name}}: too many workspaces to list"
     },
     "htmlPreview": {
+      "externalTitle": "Load images from other folders?",
+      "externalMessage": "This HTML file could read these images on the host. Only allow this if you trust the file.",
+      "allowOnce": "Allow once",
+      "skip": "Skip these images",
+      "loadingImages": "Loading images ({{done}}/{{total}})",
+      "local": "Run on phone",
+      "static": "Static",
       "previewRenderedHtml": "Preview rendered HTML",
       "viewHtmlSource": "View HTML source",
       "title": "HTML preview"

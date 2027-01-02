@@ -6,8 +6,9 @@ import { useMobileTranslation } from '../../../i18n/use-mobile-translation'
 import type { MobileFilePreviewResult } from '../mobile-file-preview-response'
 import { filePreviewStylesSheet } from '../mobile-file-preview-styles'
 import { useThemedStyles } from '../../../theme/themed-styles'
+import { useMobileNativeChatVisualFrameGrant } from '../../../session/native-chat/visual/use-mobile-native-chat-visual-frame-grant'
 
-export type MobilePreviewMode = 'preview' | 'source'
+export type MobilePreviewMode = 'preview' | 'static' | 'source'
 
 /** A line target opens the source; a new file or line target resets any manual pick. */
 export function usePreviewSourceMode(relativePath: string, initialLine: number | undefined) {
@@ -28,7 +29,7 @@ export function previewSourceSwitchLabels(
   preview: MobileFilePreviewResult,
   editing: boolean,
   t: Translate
-): Pick<Props, 'previewLabel' | 'sourceLabel'> | null {
+): Pick<Props, 'previewLabel' | 'sourceLabel' | 'html'> | null {
   if (preview.status !== 'ready') {
     return null
   }
@@ -40,6 +41,7 @@ export function previewSourceSwitchLabels(
   }
   if (preview.kind === 'html' && !preview.truncated) {
     return {
+      html: true,
       previewLabel: t('components.htmlPreview.previewRenderedHtml', 'Preview rendered HTML'),
       sourceLabel: t('components.htmlPreview.viewHtmlSource', 'View HTML source')
     }
@@ -54,6 +56,7 @@ export function previewSourceSwitchLabels(
 }
 
 type Props = {
+  html?: boolean
   mode: MobilePreviewMode
   onModeChange: (mode: MobilePreviewMode) => void
   previewLabel: string
@@ -61,18 +64,32 @@ type Props = {
 }
 
 /** The one Preview / Source switch for Markdown, HTML and SVG, under the preview's nav bar. */
-export function MobilePreviewSourceTabs({ mode, onModeChange, previewLabel, sourceLabel }: Props) {
+export function MobilePreviewSourceTabs({
+  mode,
+  onModeChange,
+  previewLabel,
+  sourceLabel,
+  html
+}: Props) {
   const styles = useThemedStyles(filePreviewStylesSheet)
   const t = useMobileTranslation()
+  const scripted = useMobileNativeChatVisualFrameGrant()
+  const staticLabel = t('components.htmlPreview.static', 'Static')
+  const localLabel = t('components.htmlPreview.local', 'Run on phone')
   return (
     <View style={styles.modeBar}>
-      <MobileSegmentedControl
+      <MobileSegmentedControl<MobilePreviewMode>
         segments={[
           {
             value: 'preview',
-            label: t('files.fileMarkdownPreview.previewMode', 'Preview'),
-            accessibilityLabel: previewLabel
+            label: html
+              ? scripted
+                ? localLabel
+                : staticLabel
+              : t('files.fileMarkdownPreview.previewMode', 'Preview'),
+            accessibilityLabel: html ? (scripted ? localLabel : staticLabel) : previewLabel
           },
+          ...(html && scripted ? [{ value: 'static' as const, label: staticLabel }] : []),
           {
             value: 'source',
             label: t('files.fileMarkdownPreview.sourceMode', 'Source'),

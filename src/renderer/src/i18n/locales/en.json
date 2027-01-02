@@ -607,6 +607,11 @@
       "streamedTooltip": "Browsing on {{value0}}",
       "clientHostedDetail": "The page renders on this device. Network traffic and DNS go through the remote host.",
       "streamedDetail": "The page runs on the remote host and streams to this device.",
+      "streamNotice": "Remote view: your input controls the host browser",
+      "openLocal": "Open locally",
+      "control": "Control remotely",
+      "controlNotice": "Remote control sends clicks and typing to the host browser.",
+      "retry": "Retry",
       "teammateTooltip": "Browsing localhost through {{value0}}",
       "teammateDetail": "The page renders on this device. Localhost pages go through the shared host; other sites load from your network."
     },

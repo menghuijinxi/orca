@@ -334,6 +334,7 @@ function FileReaderDocument({
     return (
       <View style={styles.markdownEditor}>
         <MobilePreviewSourceTabs
+          html
           mode={previewMode}
           onModeChange={setPreviewMode}
           previewLabel={t('components.htmlPreview.previewRenderedHtml', 'Preview rendered HTML')}
@@ -341,6 +342,9 @@ function FileReaderDocument({
         />
         <MobileHtmlPreview
           html={doc.content}
+          client={client}
+          worktreeId={worktreeId}
+          documentPath={relativePath}
           mode={previewMode}
           renderSource={() => renderSourceText(doc.content)}
         />

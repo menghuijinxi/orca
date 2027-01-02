@@ -46,3 +46,11 @@ export function htmlFilePathFromUrl(input: string): string | null {
   const parsed = parseLocalFileUrl(input)
   return parsed && !parsed.hash && /\.html?$/i.test(parsed.filePath) ? parsed.filePath : null
 }
+
+/** A shared browser tab can have cache-busting parameters; only the file path names the bytes. */
+export function browserPreviewFilePath(input: string): string | null {
+  if (!/^file:\/\//i.test(input)) {
+    return null
+  }
+  return parseLocalFileUrl(input.split(/[?#]/, 1)[0])?.filePath ?? null
+}

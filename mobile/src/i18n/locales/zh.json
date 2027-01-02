@@ -2095,6 +2095,13 @@
       "dismissNotice": "关闭通知"
     },
     "htmlPreview": {
+      "externalTitle": "加载其他目录中的图片？",
+      "externalMessage": "此 HTML 文件将能读取主机上的这些图片。请仅在信任该文件时允许。",
+      "allowOnce": "仅允许本次",
+      "skip": "跳过这些图片",
+      "loadingImages": "正在加载图片（{{done}}/{{total}}）",
+      "local": "手机运行",
+      "static": "静态预览",
       "previewRenderedHtml": "预览渲染后的 HTML",
       "title": "HTML 预览",
       "viewHtmlSource": "查看 HTML 源码"
