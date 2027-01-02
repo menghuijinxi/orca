@@ -284,6 +284,22 @@
     }
   },
   "browser": {
+    "service": {
+      "title": "服务转发",
+      "open": "转发到手机打开",
+      "unsupported": "请直接连接运行此服务的电脑，使用不含账号密码的地址。",
+      "update": "请更新手机和电脑上的 Orca 以使用服务转发。",
+      "offline": "电脑已断开连接",
+      "failed": "服务转发失败",
+      "forbidden": "电脑拒绝了转发请求。请确认手机已与这台电脑直接配对，且电脑端 Orca 支持服务转发。",
+      "listenFailed": "手机无法打开本地转发端口。",
+      "connectFailed": "电脑未能建立服务转发连接。",
+      "transferFailed": "手机与电脑传输网页数据时连接中断。",
+      "gatewayFailed": "HTTP 502。请在已配对的电脑上确认该地址和端口能否打开。",
+      "loadFailed": "手机内置浏览器无法加载转发的网页。",
+      "reload": "重新加载",
+      "connecting": "正在连接服务"
+    },
     "clientHost": {
       "openOnNamed": "正在 {{device}} 上显示",
       "openOn": "正在另一台电脑上显示",
@@ -310,6 +326,12 @@
       "invalidUrl": "请输入有效的 URL"
     },
     "paneView": {
+      "remoteNotice": "远程画面：操作会同步到主机浏览器",
+      "controlNotice": "选择远程操作后，点击和输入会发送到主机浏览器。",
+      "openFailed": "无法在本机打开",
+      "remotePage": "远程浏览器标签页",
+      "openLocal": "本机打开",
+      "control": "远程操作",
       "forward": "前进",
       "reload": "重新加载",
       "dialogTitleWithOrigin": "{{origin}} 显示",
@@ -4993,8 +5015,8 @@
       "outsideWorkspace": "此文件位于工作区之外，请在桌面上打开查看"
     },
     "linkActionSheet": {
-      "openInOrca": "在 Orca 浏览器中打开",
-      "openInBrowser": "在系统浏览器中打开",
+      "openInOrca": "远程操作电脑端 Orca 浏览器",
+      "openInBrowser": "在手机浏览器中打开",
       "copyLink": "复制链接"
     },
     "usePrTextAction": {

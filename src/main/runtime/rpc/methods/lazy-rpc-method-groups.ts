@@ -84,7 +84,12 @@ const SERVICE_GROUPS = [
   group(['pairing.'], async () => (await import('./pairing/pairing')).PAIRING_METHODS, {
     exactNames: ['host.peerDesktops', 'host.declareClient', 'host.declareAccount']
   }),
-  group(['mobileRelay.', 'mobileWeb.'], async () => {
+  group(
+    ['mobileWeb.service.'],
+    async () => (await import('./mobile-delivery/mobile-service-forward')).MOBILE_SERVICE_METHODS,
+    { streamingNames: ['mobileWeb.service.connect'] }
+  ),
+  group(['mobileRelay.', 'mobileWeb.bundle.'], async () => {
     const [
       { MOBILE_RELAY_HOSTS_METHODS },
       { MOBILE_PROJECT_SECTIONS_METHODS },

@@ -37,6 +37,7 @@ import {
 } from './page-interaction/mobile-browser-command-operations'
 import { resolveMobileBrowserAddressSync } from './pane-view/mobile-browser-address-sync'
 import { MobileBrowserPaneView } from './pane-view/MobileBrowserPaneView'
+import { useOpenMobileService } from '../platform/service-forward/open-mobile-service'
 import { useMobileBrowserInteractions } from './page-interaction/use-mobile-browser-interactions'
 import type { BrowserPageCommandSend } from './page-interaction/use-mobile-browser-request'
 import { useMobileBrowserStream } from './screencast/use-mobile-browser-stream'
@@ -227,8 +228,12 @@ export function MobileBrowserPane({
     zoomRef
   })
 
+  const openService = useOpenMobileService()
   const navigateTo = useCallback(
     async (url: string) => {
+      if (openService(url)) {
+        return
+      }
       cancelGestureRef.current()
       const settled = await sendBrowserRequest(
         async (rpc, page, options) =>
@@ -241,7 +246,7 @@ export function MobileBrowserPane({
         resetBrowserZoomState()
       }
     },
-    [resetBrowserZoomState, sendBrowserRequest]
+    [resetBrowserZoomState, sendBrowserRequest, openService]
   )
 
   const navigateToAddress = useCallback(async () => {

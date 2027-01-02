@@ -179,7 +179,7 @@ export type MobileLinkOpenMode = 'ask' | 'orca-browser' | 'phone-browser'
 
 // The key predates chat links following this choice; renaming it would drop saved choices.
 const LINK_OPEN_MODE_KEY = 'orca:terminalLinkOpenMode'
-export const DEFAULT_LINK_OPEN_MODE: MobileLinkOpenMode = 'ask'
+export const DEFAULT_LINK_OPEN_MODE: MobileLinkOpenMode = 'phone-browser'
 let linkOpenModeWriteBarrier: Promise<void> | null = null
 
 export async function loadLinkOpenMode(): Promise<MobileLinkOpenMode> {

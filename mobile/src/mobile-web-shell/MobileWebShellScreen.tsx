@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect } from 'react'
-import { Alert, Linking, View } from 'react-native'
+import { Alert, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
 import { OrcaMobileWebShellView } from '../../modules/orca-mobile-web-shell/src/index'
@@ -26,6 +26,7 @@ import { useKeyboardOcclusion } from '../platform/keyboard/keyboard-occlusion'
 import { useNativeDeviceVerbs } from '../platform/use-native-device-verbs'
 import { useNativeHostFileVerbs } from '../platform/host-file-handoff/use-native-host-file-verbs'
 import { useNativeImageActions } from '../platform/image-actions/native-image-actions'
+import { useShellServiceLinks } from '../platform/service-forward/use-shell-service-links'
 import { processDeviceStore } from '../device-store/device-store'
 import { serveDeviceStoreVerb } from './native-capabilities/device-store-verb-server'
 import { keepPairConfirmServerName } from '../pairing/pair-confirm-server-name'
@@ -171,7 +172,7 @@ export function MobileWebShellScreen({
   )
   const { serve: serveHostFile, downloads } = useNativeHostFileVerbs(hostId, readySessionId)
   const serveImageAction = useNativeImageActions(readySessionId)
-  // Read the shell's storage for this host.
+  const links = useShellServiceLinks(hostId, readySessionId)
   const serveNativeVerb = (verb: BridgeNativeVerb, params: unknown): Promise<unknown> =>
     verb === 'native.storage.read'
       ? readWorkspaceKey(storageReadParamsSchema.parse(params).key).then((value) => ({ value }))
@@ -181,13 +182,9 @@ export function MobileWebShellScreen({
           ? serveImageAction(params)
           : verb === BRIDGE_STORE_VERB
             ? serveDeviceStoreVerb(processDeviceStore(), hostId, params)
-            : serveDeviceVerb(verb, params)
-  // Both externalLink and cancelled navigation use this filtered opener. Report device-handler failure without throwing from a native frame callback; neither path has a reply.
-  const openUrlForPage = (url: string) => {
-    void Linking.openURL(url).catch((error: unknown) => {
-      console.warn('[web-shell] could not open a URL for the page', { url, error })
-    })
-  }
+            : verb === 'native.service.open' || verb === 'native.link.open'
+              ? links.serve(verb, params)
+              : serveDeviceVerb(verb, params)
 
   // Push so Back reveals the mounted page without downloading or handshaking again, unless the page replaced itself.
   const openPageRoute = (href: string, replace = false) => {
@@ -313,7 +310,7 @@ export function MobileWebShellScreen({
     },
     onNavigate: (href, replace) => openPageRoute(keepPairConfirmServerName(href), replace),
     serveNativeVerb,
-    onExternalLink: openUrlForPage,
+    onExternalLink: links.open,
     // Reuse the app’s platform haptics mapping; device failures are already swallowed there.
     onHaptic: playPageHaptic,
     // The page has one history entry; only the native stack can handle Back.
@@ -415,7 +412,7 @@ export function MobileWebShellScreen({
           // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
           const target = cancelledShellNavigationTarget(event.nativeEvent.url)
           if (target !== null) {
-            openUrlForPage(target)
+            links.open(target)
           }
         }}
         onLoadState={(event) => {
@@ -433,6 +430,7 @@ export function MobileWebShellScreen({
         }}
       />
       <HostFileProgress downloads={downloads} bottom={Math.max(keyboardInset, insets.bottom)} />
+      {links.browser}
       {overlay ? null : <ShellPageCover label={openingLabel} visible={pageFrame === 'unpainted'} />}
       <ShellDevFacts state={state} droppedBinaryFrames={droppedBinaryFrames} />
     </View>

@@ -75,6 +75,7 @@ import {
   webKitRunsThePage
 } from '../src/mobile-web-shell/bridge/page-lifecycle/page-ios-too-old'
 import { publishExternalLinkOpener } from '../src/platform/external-links/external-link.web'
+import { publishServiceOpener } from '../src/platform/service-forward/open-mobile-service'
 import { publishHapticsNotifier } from '../src/platform/haptics/haptics.web'
 import { startBlurringOnKeyboardClose } from '../src/platform/keyboard/keyboard-close-blur.web'
 import { publishShellKeyboardSource } from '../src/platform/keyboard/keyboard-occlusion.web'
@@ -231,6 +232,14 @@ bootstrapShellPage({
     }
     // Publish plain-function seams before first render because effects and initial list paint already read them.
     publishPageHostProfile(session.host)
+    publishServiceOpener(
+      session.grants.native.includes('native.service.open')
+        ? async (url) =>
+            linkOpenResultSchema.parse(
+              (await client.callNativeVerb('native.service.open', { url })).result
+            ).opened
+        : undefined
+    )
     publishExternalLinkOpener(
       // Older shells only take the link; this one says whether an app opened it.
       session.grants.native.includes('native.link.open')

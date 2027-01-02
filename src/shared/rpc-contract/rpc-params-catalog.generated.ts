@@ -1320,6 +1320,11 @@ import {
   SkillUploadChunkRequestSchema,
   SkillUploadCommitRequestSchema
 } from '../skills/sharing/skill-upload-session-contract'
+import {
+  MobileServiceCloseParams,
+  MobileServiceConnectParams,
+  MobileServiceWriteParams
+} from '../workspace/ports/mobile-service-forward'
 import { NetworkPortForwardAttachParams } from '../workspace/ports/port-forward-loopback-host'
 
 // Why: the host parses params with these schemas, so a client that matches this map
@@ -2294,6 +2299,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'mobileWeb.bundle.localeCatalog': MobileWebBundleLocaleCatalogParamsSchema,
   'mobileWeb.bundle.manifest': null,
   'mobileWeb.bundle.range': MobileWebBundleChunkParamsSchema,
+  'mobileWeb.service.close': MobileServiceCloseParams,
+  'mobileWeb.service.connect': MobileServiceConnectParams,
+  'mobileWeb.service.write': MobileServiceWriteParams,
   'nativeChat.readSession': NativeChatSession,
   'nativeChat.subscribe': NativeChatSession,
   'nativeChat.unsubscribe': NativeChatUnsubscribe,

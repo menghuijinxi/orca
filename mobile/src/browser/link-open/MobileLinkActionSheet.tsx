@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Copy, ExternalLink, Globe } from 'lucide-react-native'
+import { Copy, ExternalLink, Monitor } from 'lucide-react-native'
+import { isLoopbackBrowserUrl } from '../../../../src/shared/browser/navigation/loopback-browser-url'
+import { mobileServiceUrl } from '../../../../src/shared/workspace/ports/mobile-service-url'
+import { useOpenMobileService } from '../../platform/service-forward/open-mobile-service'
 import { ActionSheetModal, type ActionSheetAction } from '../../components/sheets/ActionSheetModal'
 import { openExternalLink } from '../../platform/external-links/external-link'
 import { useClipboardWriter } from '../../platform/clipboard/clipboard'
@@ -18,6 +21,7 @@ export function MobileLinkActionSheet(props: {
   const { url, onClose, openInOrca } = props
   const t = useMobileTranslation()
   const clipboard = useClipboardWriter()
+  const openService = useOpenMobileService()
   const [visible, setVisible] = useState(true)
   // Back, drags and backdrop taps animate before onClose runs.
   const phase = useRef<'open' | 'dismissing' | 'closed'>('open')
@@ -56,21 +60,21 @@ export function MobileLinkActionSheet(props: {
     }
   }
   const actions: ActionSheetAction[] = []
-  if (openInOrca) {
+  const service = mobileServiceUrl(url)
+  if (service) {
     actions.push({
-      id: 'openInOrca',
-      label: t('session.linkActionSheet.openInOrca', 'Open in Orca browser'),
-      icon: Globe,
-      loading: waiting,
-      skipAutoClose: true,
-      onPress: tryOrca
+      id: 'forward',
+      label: t('browser.service.open', 'Open on phone via forwarding'),
+      icon: Monitor,
+      onPress: () => {
+        openService(url)
+      }
     })
-  }
-  actions.push(
-    {
+  } else if (!isLoopbackBrowserUrl(url)) {
+    actions.push({
       // The phone's default browser, whichever the person set.
       id: 'openInBrowser',
-      label: t('session.linkActionSheet.openInBrowser', 'Open in system browser'),
+      label: t('session.linkActionSheet.openInBrowser', 'Open in phone browser'),
       icon: ExternalLink,
       skipAutoClose: true,
       onPress: () => {
@@ -79,21 +83,31 @@ export function MobileLinkActionSheet(props: {
           void openExternalLink(url)
         }
       }
-    },
-    {
-      id: 'copyLink',
-      label: copied
-        ? t('common.copied', 'Copied')
-        : t('session.linkActionSheet.copyLink', 'Copy link'),
-      icon: Copy,
-      onPress: () => {
-        void clipboard.writeText(url).then(
-          () => setCopied(true),
-          () => triggerError()
-        )
-      }
+    })
+  }
+  if (openInOrca && !service) {
+    actions.push({
+      id: 'openInOrca',
+      label: t('session.linkActionSheet.openInOrca', 'Control desktop Orca browser remotely'),
+      icon: Monitor,
+      loading: waiting,
+      skipAutoClose: true,
+      onPress: tryOrca
+    })
+  }
+  actions.push({
+    id: 'copyLink',
+    label: copied
+      ? t('common.copied', 'Copied')
+      : t('session.linkActionSheet.copyLink', 'Copy link'),
+    icon: Copy,
+    onPress: () => {
+      void clipboard.writeText(url).then(
+        () => setCopied(true),
+        () => triggerError()
+      )
     }
-  )
+  })
   return (
     <ActionSheetModal
       visible={visible}

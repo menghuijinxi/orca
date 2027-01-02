@@ -2,6 +2,7 @@ import type { MobileSessionGroups } from '../../../session/mobile-session-groups
 import { useCallback, useState } from 'react'
 import { MobileLinkActionSheet } from '../../../browser/link-open/MobileLinkActionSheet'
 import { openMobileWebLink } from '../../../browser/link-open/mobile-web-link-open'
+import { useOpenMobileService } from '../../../platform/service-forward/open-mobile-service'
 
 export type MobileTerminalLinkOpenController = Pick<
   MobileSessionGroups,
@@ -13,6 +14,7 @@ export function useMobileTerminalLinkOpen(
   openInOrca: ((url: string) => void) | undefined
 ) {
   const { activeHandleRef } = controller.selection
+  const openService = useOpenMobileService()
   const { linkOpenMode } = controller.terminalPreferences
   const tabId = controller.selection.activeSessionTab?.id
   const [asked, setAsked] = useState<{ url: string; tabId: string | undefined } | null>(null)
@@ -20,14 +22,26 @@ export function useMobileTerminalLinkOpen(
   if (asked && asked.tabId !== tabId) {
     setAsked(null)
   }
+  const openUrl = useCallback(
+    (url: string) => {
+      openMobileWebLink(
+        url,
+        linkOpenMode,
+        openInOrca,
+        (link) => setAsked({ url: link, tabId }),
+        openService
+      )
+    },
+    [linkOpenMode, openInOrca, tabId, openService]
+  )
   const handleTerminalOpenUrl = useCallback(
     (handle: string, url: string) => {
       if (handle !== activeHandleRef.current) {
         return
       }
-      openMobileWebLink(url, linkOpenMode, openInOrca, (link) => setAsked({ url: link, tabId }))
+      openUrl(url)
     },
-    [activeHandleRef, linkOpenMode, openInOrca, tabId]
+    [activeHandleRef, openUrl]
   )
   const terminalLinkSheet =
     asked && asked.tabId === tabId ? (
@@ -37,5 +51,5 @@ export function useMobileTerminalLinkOpen(
         onClose={() => setAsked(null)}
       />
     ) : null
-  return { handleTerminalOpenUrl, terminalLinkSheet }
+  return { openUrl, handleTerminalOpenUrl, terminalLinkSheet }
 }

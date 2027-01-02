@@ -113,6 +113,7 @@ export function MobileSessionActiveContent(props: {
     activePendingTerminalTab,
     isPendingTerminalRecoveryParked
   } = controller.bulkClose
+  const browserPageId = activeBrowserTab?.browserPageId ?? activeBrowserTab?.id
   const { retryPendingTerminalRecovery } = controller.tabReconciliation
   const { showLoadingState, showEmptyState } = controller.presentation
   const { keyboardLift, activeTerminalKeyboardLift } =
@@ -176,9 +177,10 @@ export function MobileSessionActiveContent(props: {
           controller={controller}
           tab={activeMarkdownTab}
           executionHost={executionHost}
-          onOpenLink={openUrlInOrca}
+          onOpenLink={terminalLinks.openUrl}
           keyboardLift={keyboardLift}
         />
+        {terminalLinks.terminalLinkSheet}
         {toast}
       </View>
     ) : activeFileTab ? (
@@ -220,7 +222,8 @@ export function MobileSessionActiveContent(props: {
       <View style={styles.browserFrame}>
         {/* Why: pane owns imperative frame refs; don't render a stale frame while the old stream effect cleans up. */}
         <MobileBrowserTabBody
-          key={activeBrowserTab.browserPageId ?? activeBrowserTab.id}
+          key={JSON.stringify([hostId, executionHost, worktreeId, browserPageId])}
+          hostId={hostId}
           // Starting the stream early can exhaust the guest registration timeout before create returns.
           client={openingPage && activeBrowserTab.browserPageId === openingPage ? null : client}
           worktreeId={worktreeId}

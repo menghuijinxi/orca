@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } f
 import type { AgentSessionRewindSurface } from '../../../../../../src/shared/agent-session/lifecycle/rewind/agent-session-rewind-request'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import { triggerMediumImpact } from '../../../../platform/haptics/haptics'
+import { useOpenMobileService } from '../../../../platform/service-forward/open-mobile-service'
 import { MobileImageViewer } from '../../../../files/media/presentation/MobileImageViewer'
 import { MobileImageViewerActions } from '../../visual/MobileImageViewerActions'
 import {
@@ -75,13 +76,14 @@ export function MobileNativeChatRowOverlaysHost({
   }>(conversation)
   const images = useMemo(() => createMobileNativeChatImageSet(), [])
   // Why a ref: every markdown block reads openLink, so a reconnect must not change its identity.
-  const linkRouteRef = useRef({ linkOpenMode, onOpenUrlInOrca })
+  const openService = useOpenMobileService()
+  const linkRouteRef = useRef({ linkOpenMode, onOpenUrlInOrca, openService })
   useLayoutEffect(() => {
-    linkRouteRef.current = { linkOpenMode, onOpenUrlInOrca }
-  }, [linkOpenMode, onOpenUrlInOrca])
+    linkRouteRef.current = { linkOpenMode, onOpenUrlInOrca, openService }
+  }, [linkOpenMode, onOpenUrlInOrca, openService])
   const routeLink = useCallback((url: string, ask: (url: string) => void) => {
     const route = linkRouteRef.current
-    openMobileWebLink(url, route.linkOpenMode, route.onOpenUrlInOrca, ask)
+    openMobileWebLink(url, route.linkOpenMode, route.onOpenUrlInOrca, ask, route.openService)
   }, [])
   const overlays = useMemo(
     () => ({

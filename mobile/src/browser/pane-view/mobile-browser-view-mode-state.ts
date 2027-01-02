@@ -181,6 +181,14 @@ export function getInitialMobileBrowserViewMode(
 }
 
 /** A page the phone opened is read on the phone, so it starts at phone width. */
+export function isPhoneOpenedBrowserPage(
+  worktreeId: string,
+  browserPageId: string | null
+): boolean {
+  const key = makeBrowserViewModePageKey(worktreeId, browserPageId)
+  return key !== null && phoneOpenedPageKeys.has(key)
+}
+
 export function markPhoneOpenedBrowserPage(worktreeId: string, browserPageId: string): void {
   const pageKey = makeBrowserViewModePageKey(worktreeId, browserPageId)
   if (!pageKey) {

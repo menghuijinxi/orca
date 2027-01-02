@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native'
 import { COMPOSER_TEXT_SIZE } from '../../components/composer-input/composer-input-styles'
-import { radii, spacing } from '../../theme/mobile-theme'
+import { radii, spacing, type } from '../../theme/mobile-theme'
 import { themedStyleSheet } from '../../theme/themed-styles'
 
 export const mobileBrowserPaneStylesSheet = themedStyleSheet((colors) => ({
@@ -8,6 +8,19 @@ export const mobileBrowserPaneStylesSheet = themedStyleSheet((colors) => ({
     flex: 1,
     minHeight: 0,
     backgroundColor: colors.chatCanvas
+  },
+  remoteBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.bgPanel,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    gap: spacing.sm
+  },
+  remoteText: {
+    flex: 1,
+    color: colors.statusAmberText,
+    ...type.footnote
   },
   viewport: {
     flex: 1,

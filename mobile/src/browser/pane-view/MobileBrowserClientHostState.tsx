@@ -34,7 +34,7 @@ export function MobileBrowserClientHostState({
       : t('browser.clientHost.openOn', 'Showing on another computer')
   const openAction = externalUrl
     ? {
-        label: t('session.linkActionSheet.openInBrowser', 'Open in system browser'),
+        label: t('session.linkActionSheet.openInBrowser', 'Open in phone browser'),
         onPress: () => void openExternalLink(externalUrl)
       }
     : null

@@ -16,6 +16,11 @@ function linkModeOptions(
 ): { value: MobileLinkOpenMode; label: string; subtitle: string }[] {
   return [
     {
+      value: 'phone-browser',
+      label: t('settings.browserSettingsScreen.phoneBrowser', 'Phone browser'),
+      subtitle: t('settings.browserSettingsScreen.phoneHint', 'Safari, Chrome or another app')
+    },
+    {
       value: 'ask',
       label: t('settings.browserSettingsScreen.askEachTime', 'Ask each time'),
       subtitle: t('settings.browserSettingsScreen.askHint', 'Pick a browser or copy the link')
@@ -24,11 +29,6 @@ function linkModeOptions(
       value: 'orca-browser',
       label: t('settings.browserSettingsScreen.desktopBrowser', 'Orca browser on desktop'),
       subtitle: t('settings.browserSettingsScreen.desktopHint', 'Streamed from your computer')
-    },
-    {
-      value: 'phone-browser',
-      label: t('settings.browserSettingsScreen.phoneBrowser', 'Phone browser'),
-      subtitle: t('settings.browserSettingsScreen.phoneHint', 'Safari, Chrome or another app')
     }
   ]
 }

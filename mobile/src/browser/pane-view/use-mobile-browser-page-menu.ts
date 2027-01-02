@@ -76,7 +76,7 @@ export function useMobileBrowserPageMenu({
       ? [
           {
             id: 'openInBrowser',
-            label: t('session.linkActionSheet.openInBrowser', 'Open in system browser'),
+            label: t('session.linkActionSheet.openInBrowser', 'Open in phone browser'),
             icon: ExternalLink,
             closeBeforePress: true,
             onPress: () => void openExternalLink(externalUrl)

@@ -2706,6 +2706,22 @@
     }
   },
   "browser": {
+    "service": {
+      "title": "Service forwarding",
+      "open": "Open on phone via forwarding",
+      "unsupported": "Open this service directly from its paired computer, using an address without credentials.",
+      "update": "Update Orca on both your phone and computer to forward this service.",
+      "offline": "Computer disconnected",
+      "failed": "Could not forward this service",
+      "forbidden": "The computer refused forwarding. Check that this phone is paired directly with it and that its Orca version supports forwarding.",
+      "listenFailed": "Could not open a local port on this phone.",
+      "connectFailed": "The computer did not open the forwarding connection.",
+      "transferFailed": "The connection failed while transferring page data.",
+      "gatewayFailed": "HTTP 502. Check that the service opens on the paired computer at this address and port.",
+      "loadFailed": "The browser on this phone could not load the forwarded page.",
+      "reload": "Reload",
+      "connecting": "Connecting to service"
+    },
     "clientHost": {
       "openOnNamed": "Showing on {{device}}",
       "openOn": "Showing on another computer",
@@ -2732,6 +2748,12 @@
       "invalidUrl": "Enter a valid URL."
     },
     "paneView": {
+      "remoteNotice": "Remote view: your input controls the host browser",
+      "controlNotice": "Remote control sends clicks and typing to the host browser.",
+      "openFailed": "Could not open on this device",
+      "remotePage": "Remote browser tab",
+      "openLocal": "Open locally",
+      "control": "Control remotely",
       "forward": "Forward",
       "reload": "Reload",
       "dialogTitleWithOrigin": "{{origin}} says",
@@ -3901,8 +3923,8 @@
       "outsideWorkspace": "This file is outside the workspace. Open it on desktop to view it."
     },
     "linkActionSheet": {
-      "openInOrca": "Open in Orca browser",
-      "openInBrowser": "Open in system browser",
+      "openInOrca": "Control desktop Orca browser remotely",
+      "openInBrowser": "Open in phone browser",
       "copyLink": "Copy link"
     },
     "usePrTextAction": {

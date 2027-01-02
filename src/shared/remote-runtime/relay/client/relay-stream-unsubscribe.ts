@@ -8,6 +8,7 @@ export type StreamUnsubscribe = { method: string; params: Record<string, unknown
 // Streams whose host names its registration only in the `ready` frame. The transport that saw that
 // frame is the only holder of a current id, so it alone sends the release.
 const READY_STREAM_RELEASE_METHODS: ReadonlyMap<string, string> = new Map([
+  ['mobileWeb.service.connect', 'mobileWeb.service.close'],
   ['browser.screencast', 'browser.screencast.unsubscribe'],
   ['runtime.clientEvents.subscribe', 'runtime.clientEvents.unsubscribe'],
   ['notifications.subscribe', 'notifications.unsubscribe'],

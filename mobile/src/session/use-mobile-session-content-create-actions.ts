@@ -8,6 +8,7 @@ import {
   unmarkPhoneOpenedBrowserPage
 } from '../browser/pane-view/mobile-browser-view-mode-state'
 import { translate } from '../i18n/mobile-i18n'
+import { useOpenMobileService } from '../platform/service-forward/open-mobile-service'
 import { captureMobileFileMutationOwnership } from '../files/mutation-ownership/mobile-file-mutation-ownership'
 import { browserReload } from '../browser/page-interaction/mobile-browser-command-operations'
 import { sourceFileOpenRun } from '../files/session-documents/mobile-source-file-open-operations'
@@ -34,6 +35,7 @@ export function useMobileSessionContentCreateActions(
   >
 ) {
   const { worktreeId } = scope.route
+  const openService = useOpenMobileService()
   const { client } = scope.connection
   const { tabSwitchSeqRef, sessionTabsRef } = scope.tabState
   const { setCreatingBrowser, creatingMarkdown, setCreatingMarkdown, setCreateError } =
@@ -115,6 +117,10 @@ export function useMobileSessionContentCreateActions(
   }
 
   async function handleCreateBrowser(rawUrl = 'about:blank', profileId?: string): Promise<boolean> {
+    const url = normalizeBrowserUrl(rawUrl)
+    if (url && openService(url)) {
+      return true
+    }
     if (!client || creatingPageIdRef.current) {
       return false
     }
@@ -129,7 +135,6 @@ export function useMobileSessionContentCreateActions(
       )
       return false
     }
-    const url = normalizeBrowserUrl(rawUrl)
     if (!url) {
       const message = translate('session.useContentCreateActions.invalidUrl', 'Enter a valid URL')
       setCreateError(message)
@@ -157,6 +162,7 @@ export function useMobileSessionContentCreateActions(
           url,
           page: provisionalPageId,
           activate: true,
+          navigation: 'caller',
           waitForRegistration: true,
           ...(profileId ? { profileId } : {})
         },

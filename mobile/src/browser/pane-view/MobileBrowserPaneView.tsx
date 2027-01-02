@@ -7,6 +7,9 @@ import {
   type SetStateAction
 } from 'react'
 import { ActivityIndicator, Image, Text, TextInput, View } from 'react-native'
+import { Monitor } from 'lucide-react-native'
+import { phoneOpenableBrowserUrl } from '../link-open/phone-openable-browser-url'
+import { openExternalLink } from '../../platform/external-links/external-link'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { currentSoftKeyboardHeight } from '../../platform/keyboard/keyboard-occlusion'
@@ -131,6 +134,7 @@ export function MobileBrowserPaneView(props: MobileBrowserPaneViewProps) {
     zoom
   } = props
   const hostPlatform = useOptionalHostProtocolGates()?.hostPlatform
+  const external = bare ? null : phoneOpenableBrowserUrl(tab.url)
   // Only the blank tab + just made takes the keyboard; coming back to a blank tab later doesn't.
   const addressFocus = useNewBrowserTabAddressFocus(tab.browserPageId)
   const typing = useMobileBrowserLiveTyping({
@@ -160,6 +164,19 @@ export function MobileBrowserPaneView(props: MobileBrowserPaneViewProps) {
   })
   return (
     <View style={styles.root}>
+      <View style={styles.remoteBar}>
+        <Monitor size={16} color={colors.statusAmberText} />
+        <Text style={styles.remoteText}>
+          {t('browser.paneView.remoteNotice', 'Remote view: your input controls the host browser')}
+        </Text>
+        {external ? (
+          <MobileStateButton
+            inRow
+            label={t('browser.paneView.openLocal', 'Open locally')}
+            onPress={() => void openExternalLink(external)}
+          />
+        ) : null}
+      </View>
       <View
         ref={typing.focused ? keepsKeyboard : undefined}
         style={styles.viewport}
