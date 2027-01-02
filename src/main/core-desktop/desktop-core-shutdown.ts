@@ -25,6 +25,7 @@ import { closeSettingsFile } from '../settings-file/settings-file-startup'
 import { getCanonicalUserDataPath } from '../persistence/loading-store/user-data-path'
 import { getWorkspaceCleanupRunner } from '../workspaces/cleanup/workspace-cleanup-runner-registry'
 import { shutdownWatchersOnce } from '../startup/quit/filesystem-watcher-quit-shutdown'
+import { isQuitCompletelyRequested } from '../startup/quit/host-shutdown-state'
 
 // Config deletion is best effort, not durable state.
 const GROK_HOOK_CLEANUP_DEADLINE_MS = 2_000
@@ -270,7 +271,9 @@ export function beginDesktopCoreShutdown(
     removalQuiescence,
     providerRelayDetachesSettled(structuredAgentSessionShutdown)
   ]).then(() =>
-    native.isDevParentShutdown() ? daemon.shutdownDaemon() : daemon.disconnectDaemon()
+    native.isDevParentShutdown() || isQuitCompletelyRequested()
+      ? daemon.shutdownDaemon()
+      : daemon.disconnectDaemon()
   )
   return [
     { name: 'worktree-removals', promise: removalShutdown },

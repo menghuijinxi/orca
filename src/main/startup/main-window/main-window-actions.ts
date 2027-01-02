@@ -34,6 +34,7 @@ import type { OpenInMainWindowRequest } from '../../../shared/window-ownership/m
 import { setAppWindowOpenSettingsHandler } from '../../window/app-window-chrome-ipc'
 import { setSelectWorkspaceMainWindowOpener } from '../../window/ownership/workspace-selection'
 import { loadCachedRolloutConfig } from '../../updater/rollout/rollout-flags'
+import { markQuitCompletelyRequested } from '../quit/host-shutdown-state'
 
 // Inject the opener to avoid an actions/lifecycle import cycle.
 let openWindow: (options?: MainWindowOpenOptions) => BrowserWindow | Promise<BrowserWindow>
@@ -250,6 +251,7 @@ export async function quitAfterRendererStoppedAllSessions(
     return false
   }
   // Why reveal: the window may have been hidden while Kill all ran, and a quit-time save prompt must show.
+  markQuitCompletelyRequested()
   quitFromSystemTray()
   return true
 }

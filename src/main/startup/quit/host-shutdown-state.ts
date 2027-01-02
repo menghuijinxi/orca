@@ -3,6 +3,7 @@ let hostShuttingDown = false
 const shutdownListeners = new Set<() => void>()
 // Reversible quit fence held during vetoable Electron before-quit until quit commits or aborts.
 let hostQuitPending: PromiseWithResolvers<void> | null = null
+let quitCompletelyRequested = false
 // Permanent terminal admission latch once uninstall cleanup is confirmed and committed.
 let hostUninstallFenced = false
 // Temporary refcounted fence held while uninstall revalidates live targets before commit.
@@ -45,10 +46,19 @@ export function markHostQuitPending(): void {
 export function clearHostQuitPending(): void {
   hostQuitPending?.resolve()
   hostQuitPending = null
+  quitCompletelyRequested = false
 }
 
 export function isHostQuitPending(): boolean {
   return hostQuitPending !== null
+}
+
+export function markQuitCompletelyRequested(): void {
+  quitCompletelyRequested = true
+}
+
+export function isQuitCompletelyRequested(): boolean {
+  return quitCompletelyRequested
 }
 
 /** Schedule interrupted work only if this quit attempt is vetoed. */
